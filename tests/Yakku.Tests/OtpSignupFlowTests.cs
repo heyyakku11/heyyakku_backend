@@ -601,6 +601,7 @@ public sealed class OtpSignupFlowTests
             Audit,
             Sms,
             SmsQueue,
+            new FakeCommunityWaitlist(),
             Policy,
             Log);
     }

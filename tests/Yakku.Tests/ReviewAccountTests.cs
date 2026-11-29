@@ -76,6 +76,46 @@ public sealed class ReviewAccountTests
     }
 
     [Fact]
+    public async Task Verify_ReportsWhetherTheUserAskedToBeNotifiedWhenTheCommunityIsLive()
+    {
+        var h = new Harness(Enabled());
+
+        // A new account is never on the waitlist.
+        await h.Auth().RequestOtpAsync(Request(ReviewPhone));
+        var registered = await h.Auth().VerifyOtpAsync(Verify(ReviewPhone, ReviewCode));
+        Assert.True(registered.IsNewUser);
+        Assert.False(registered.NotifyToCommunity);
+
+        // Logging in without a waitlist entry: false.
+        await h.Auth().RequestOtpAsync(Request(ReviewPhone));
+        var withoutEntry = await h.Auth().VerifyOtpAsync(Verify(ReviewPhone, ReviewCode));
+        Assert.False(withoutEntry.IsNewUser);
+        Assert.False(withoutEntry.NotifyToCommunity);
+
+        // After the user used "notify me", the same login reports true.
+        h.Waitlist.Members.Add(registered.UserId);
+        await h.Auth().RequestOtpAsync(Request(ReviewPhone));
+        var withEntry = await h.Auth().VerifyOtpAsync(Verify(ReviewPhone, ReviewCode));
+        Assert.False(withEntry.IsNewUser);
+        Assert.True(withEntry.NotifyToCommunity);
+    }
+
+    [Fact]
+    public async Task Verify_NotifyToCommunity_IsOnlyTrueForTheUserOnTheWaitlist()
+    {
+        var h = new Harness(Enabled());
+        await h.Auth().RequestOtpAsync(Request(ReviewPhone));
+        var someoneElse = await h.Auth().VerifyOtpAsync(Verify(ReviewPhone, ReviewCode));
+        h.Waitlist.Members.Add(Guid.NewGuid());
+
+        await h.Auth().RequestOtpAsync(Request(ReviewPhone));
+        var login = await h.Auth().VerifyOtpAsync(Verify(ReviewPhone, ReviewCode));
+
+        Assert.Equal(someoneElse.UserId, login.UserId);
+        Assert.False(login.NotifyToCommunity);
+    }
+
+    [Fact]
     public async Task ReviewPhone_WithSmsDisabled_StoresTheFixedCodeInPlaintext_AndVerifies()
     {
         var h = new Harness(Enabled()) { SmsEnabled = false };
@@ -369,9 +409,12 @@ public sealed class ReviewAccountTests
             Audit,
             Sms,
             Queue,
+            Waitlist,
             OtpPolicy.Default,
             Log,
             _reviewAccount);
+
+        public FakeCommunityWaitlist Waitlist { get; } = new();
     }
 
     private sealed class CountingGenerator : IOtpGenerator

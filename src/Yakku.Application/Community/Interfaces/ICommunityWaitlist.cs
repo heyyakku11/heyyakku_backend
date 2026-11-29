@@ -10,6 +10,9 @@ namespace Yakku.Application.Community.Interfaces
         /// already queued (including a concurrent request) returns the existing entry with false.
         /// </summary>
         Task<(CommunityWaitlistEntry Entry, bool Added)> AddIfMissingAsync(Guid userId, CancellationToken cancellationToken = default);
+
+        /// <summary>True when the user is already queued to be notified when the community goes live.</summary>
+        Task<bool> ExistsAsync(Guid userId, CancellationToken cancellationToken = default);
     }
 
     public interface ICommunityWaitlistService

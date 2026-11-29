@@ -14,6 +14,13 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             _context = context;
         }
 
+        public Task<bool> ExistsAsync(Guid userId, CancellationToken cancellationToken = default)
+        {
+            return _context.CommunityWaitlist
+                .AsNoTracking()
+                .AnyAsync(entry => entry.UserId == userId, cancellationToken);
+        }
+
         public async Task<(CommunityWaitlistEntry Entry, bool Added)> AddIfMissingAsync(
             Guid userId,
             CancellationToken cancellationToken = default)

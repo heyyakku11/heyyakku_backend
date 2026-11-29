@@ -14,6 +14,12 @@ namespace Yakku.Application.Auth.DTOs
         /// <summary>True when this verify created the account, false when an existing account signed in.</summary>
         public bool IsNewUser { get; set; }
 
+        /// <summary>
+        /// True when the user asked to be notified when the community goes live (they are on the community waitlist).
+        /// Always false for a new account.
+        /// </summary>
+        public bool NotifyToCommunity { get; set; }
+
         /// <summary>The tokens for this session.</summary>
         public TokenResponse Auth { get; set; } = new();
     }

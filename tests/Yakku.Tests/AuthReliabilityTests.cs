@@ -84,6 +84,7 @@ public class AuthReliabilityTests
         {
             UserId = Guid.NewGuid(),
             IsNewUser = true,
+            NotifyToCommunity = true,
             Auth = new TokenResponse { AccessToken = "access", RefreshToken = "refresh" }
         };
 
@@ -94,6 +95,7 @@ public class AuthReliabilityTests
         Assert.DoesNotContain("userId", json, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain(response.UserId.ToString(), json);
         Assert.Contains("\"isNewUser\":true", json);
+        Assert.Contains("\"notifyToCommunity\":true", json);
         Assert.DoesNotContain("purpose", json, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("accountRestored", json, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("anonymousName", json, StringComparison.OrdinalIgnoreCase);

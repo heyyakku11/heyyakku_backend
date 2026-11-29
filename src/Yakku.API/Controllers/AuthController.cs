@@ -65,7 +65,7 @@ namespace Yakku.API.Controllers
         [EnableRateLimiting("otp-verify")]
         [HttpPost("verify")]
         [EndpointSummary("Verify OTP and Authenticate User")]
-        [EndpointDescription("Verifies OTP, registers new users, and returns access/refresh tokens.")]
+        [EndpointDescription("Verifies OTP, registers new users, and returns access/refresh tokens. isNewUser is true when this verify created the account. notifyToCommunity is true when the user already asked to be notified when the community goes live (always false for a new account).")]
         [ProducesResponseType(typeof(ApiResponse<VerifyOtpResponse>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]

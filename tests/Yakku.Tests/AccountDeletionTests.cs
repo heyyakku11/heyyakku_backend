@@ -165,6 +165,7 @@ public class AccountDeletionTests
                 Audit,
                 new FakeSmsService(),
                 new NoOpOtpSmsQueue(),
+                new FakeCommunityWaitlist(),
                 OtpPolicy.Default,
                 NullLogger<AuthService>.Instance);
         }

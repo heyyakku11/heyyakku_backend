@@ -8,6 +8,7 @@ using Yakku.Application.Auth.Sms;
 using Yakku.Application.Common;
 using Yakku.Application.Common.Exceptions;
 using Yakku.Application.Common.Responses;
+using Yakku.Application.Community.Interfaces;
 using Yakku.Application.Devices.DTOs;
 using Yakku.Application.Users.Interfaces;
 using Yakku.Domain.Entities;
@@ -30,6 +31,7 @@ namespace Yakku.Application.Auth.Services
         private readonly IAuditLogWriter _audit;
         private readonly ISmsService _sms;
         private readonly IOtpSmsQueue _smsQueue;
+        private readonly ICommunityWaitlistRepository _communityWaitlist;
         private readonly OtpPolicy _policy;
         private readonly ILogger<AuthService> _logger;
         private readonly ReviewAccountOptions _reviewAccount;
@@ -49,12 +51,14 @@ namespace Yakku.Application.Auth.Services
             IAuditLogWriter audit,
             ISmsService sms,
             IOtpSmsQueue smsQueue,
+            ICommunityWaitlistRepository communityWaitlist,
             OtpPolicy policy,
             ILogger<AuthService> logger,
             ReviewAccountOptions? reviewAccount = null)
         {
             _sms = sms;
             _smsQueue = smsQueue;
+            _communityWaitlist = communityWaitlist;
             _policy = policy;
             _logger = logger;
             _reviewAccount = reviewAccount ?? ReviewAccountOptions.Disabled;
@@ -471,10 +475,14 @@ namespace Yakku.Application.Auth.Services
                 ? await _sessionService.CreateAsync(user.Id, installation, cancellationToken)
                 : new TokenResponse();
 
+            var isNewUser = purpose == OtpPurpose.Registration;
+
             return new VerifyOtpResponse
             {
                 UserId = user.Id,
-                IsNewUser = purpose == OtpPurpose.Registration,
+                IsNewUser = isNewUser,
+                // A new account cannot be on the waitlist yet, so only an existing user is looked up.
+                NotifyToCommunity = !isNewUser && await _communityWaitlist.ExistsAsync(user.Id, cancellationToken),
                 Auth = tokens
             };
         }
