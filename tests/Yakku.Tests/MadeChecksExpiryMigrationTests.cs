@@ -62,11 +62,11 @@ public sealed class MadeChecksExpiryMigrationTests
 
             var keepExpiry = DateTime.UtcNow.AddHours(2);
             var funExpiry = DateTime.UtcNow.AddHours(5);
-            var openCard = UserCheck.Create(user.Id, openWeekly, "open" + Guid.NewGuid().ToString("N")[..8]);
-            var closedCard = UserCheck.Create(user.Id, closedWeekly, "clsd" + Guid.NewGuid().ToString("N")[..8]);
+            var openCard = UserCheck.Create(user.Id, openWeekly, "open" + Guid.NewGuid().ToString("N")[..6]);
+            var closedCard = UserCheck.Create(user.Id, closedWeekly, "clsd" + Guid.NewGuid().ToString("N")[..6]);
             Assert.True(closedCard.TryClose());
-            var expiringCard = UserCheck.Create(user.Id, weeklyWithExpiry, "exp_" + Guid.NewGuid().ToString("N")[..8], keepExpiry);
-            var funUserCard = UserCheck.Create(user.Id, funCard, "fun_" + Guid.NewGuid().ToString("N")[..8], funExpiry);
+            var expiringCard = UserCheck.Create(user.Id, weeklyWithExpiry, "exp_" + Guid.NewGuid().ToString("N")[..6], keepExpiry);
+            var funUserCard = UserCheck.Create(user.Id, funCard, "fun_" + Guid.NewGuid().ToString("N")[..6], funExpiry);
             context.UserChecks.AddRange(openCard, closedCard, expiringCard, funUserCard);
             await context.SaveChangesAsync();
 
