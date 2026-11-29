@@ -220,6 +220,63 @@ public sealed class PaymentEntitlementPhase5Tests
                 e.UserId == user.Id && e.Status == UserPlanEntitlementStatus.Active && e.PlanId == Plan.YakkuLiteId));
     }
 
+    [SkippableFact]
+    public async Task Payment_ForAPlan_ConsumesTheFreeAsk_AndKeepsTheFirstTime()
+    {
+        Skip.IfNot(_fixture.IsAvailable, _fixture.SkipReason);
+        await using var context = _fixture.CreateContext();
+        var user = await SeedUserAsync(context);
+        Assert.Null(await FreeAskConsumedAtAsync(context, user.Id));
+
+        var lite = await SeedPlanOrderAsync(context, user, Plan.YakkuLiteId);
+        await FulfillAsync(context, lite, $"pay_fa_lite_{Guid.NewGuid():N}");
+        var consumedAt = await FreeAskConsumedAtAsync(context, user.Id);
+        Assert.NotNull(consumedAt);
+
+        var love = await SeedPlanOrderAsync(context, user, Plan.YakkuLoveId);
+        await FulfillAsync(context, love, $"pay_fa_love_{Guid.NewGuid():N}");
+        Assert.Equal(consumedAt, await FreeAskConsumedAtAsync(context, user.Id));
+    }
+
+    [SkippableFact]
+    public async Task Payment_ForACardUnlock_ConsumesTheFreeAsk()
+    {
+        Skip.IfNot(_fixture.IsAvailable, _fixture.SkipReason);
+        await using var context = _fixture.CreateContext();
+        var user = await SeedUserAsync(context);
+        var poll = await AskBackIntegrationTests.AddPollAsync(context, user.Id);
+        Assert.Null(await FreeAskConsumedAtAsync(context, user.Id));
+
+        var thisCard = await context.Plans.AsNoTracking().SingleAsync(p => p.Id == Plan.ThisCardId);
+        var order = PaymentOrder.CreateCardUnlock(
+            user.Id,
+            Plan.ThisCardId,
+            ShareContentType.Poll,
+            poll.Id,
+            thisCard.PriceMinor,
+            thisCard.Currency,
+            PlanPurchaseSnapshot.FromPlan(thisCard).ToJson(),
+            $"idem-fa-card-{Guid.NewGuid():N}",
+            DateTime.UtcNow,
+            TimeSpan.FromMinutes(15),
+            "phase5");
+        order.AttachRazorpayOrder($"order_{Guid.NewGuid():N}", DateTime.UtcNow, TimeSpan.FromMinutes(15));
+        context.PaymentOrders.Add(order);
+        await context.SaveChangesAsync();
+
+        await FulfillAsync(context, order, $"pay_fa_card_{Guid.NewGuid():N}");
+
+        Assert.NotNull(await FreeAskConsumedAtAsync(context, user.Id));
+    }
+
+    private static Task<DateTime?> FreeAskConsumedAtAsync(YakkuDbContext context, Guid userId)
+    {
+        return context.Users.AsNoTracking()
+            .Where(user => user.Id == userId)
+            .Select(user => user.FreeAskConsumedAt)
+            .SingleAsync();
+    }
+
     private static async Task FulfillAsync(YakkuDbContext context, PaymentOrder order, string paymentId)
     {
         var repo = new PaymentFulfillmentRepository(context);

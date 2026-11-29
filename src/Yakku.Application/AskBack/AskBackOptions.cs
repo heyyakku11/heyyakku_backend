@@ -37,5 +37,12 @@ namespace Yakku.Application.AskBack
         /// value lives on that plan row (<c>plans.ask_back_message_limit</c>).
         /// </summary>
         public const int FallbackPurchaseMessageLimit = 1;
+
+        /// <summary>
+        /// Questions the asker may send in a conversation started with the user's one free ask back, while its card
+        /// stays locked (the voter replies once per question). A fixed rule, not a plan row: the free plan's own limit
+        /// stays 0 because a locked card gets no questions.
+        /// </summary>
+        public const int FreeAskMessageLimit = 1;
     }
 }

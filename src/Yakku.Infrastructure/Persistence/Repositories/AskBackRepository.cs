@@ -809,6 +809,123 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                     cancellationToken);
         }
 
+        public Task<bool> IsFreeAskAvailableAsync(Guid userId, CancellationToken cancellationToken = default)
+        {
+            return _context.Users
+                .AsNoTracking()
+                .AnyAsync(user => user.Id == userId && user.FreeAskConsumedAt == null, cancellationToken);
+        }
+
+        public async Task<bool> IsTopAskableReasonAsync(
+            AskBackVoteContext vote,
+            CancellationToken cancellationToken = default)
+        {
+            // Mirrors what the owner can read on the free plan (see ReasonRepository): registered users' reasons only,
+            // newest first. A reason an admin blocked has no text left, so it drops out of these queries.
+            if (vote.ContentType == ShareContentType.Poll)
+            {
+                var own = await _context.PollVotes
+                    .AsNoTracking()
+                    .Where(item => item.Id == vote.VoteId)
+                    .Select(item => new { item.PollOptionId })
+                    .FirstOrDefaultAsync(cancellationToken);
+                if (own is null)
+                {
+                    return false;
+                }
+
+                var pollVotes = _context.PollVotes
+                    .AsNoTracking()
+                    .Where(item => item.PollId == vote.ContentId
+                                   && item.VoterId != vote.OwnerId
+                                   && item.Reason != null
+                                   && item.VoterRole == VoterRole.User);
+
+                // Custom answers ("Something else") are not an option: only one of them is open on the free plan,
+                // the newest registered user's answer that has a reason.
+                pollVotes = own.PollOptionId is null
+                    ? pollVotes.Where(item => item.CustomAnswer != null)
+                    : pollVotes.Where(item => item.PollOptionId == own.PollOptionId);
+
+                var topId = await pollVotes
+                    .OrderByDescending(item => item.CreatedAt)
+                    .ThenByDescending(item => item.Id)
+                    .Select(item => (Guid?)item.Id)
+                    .FirstOrDefaultAsync(cancellationToken);
+                return topId == vote.VoteId;
+            }
+
+            var checkVote = await _context.UserCheckVotes
+                .AsNoTracking()
+                .Where(item => item.Id == vote.VoteId)
+                .Select(item => new { item.CheckOptionId })
+                .FirstOrDefaultAsync(cancellationToken);
+            if (checkVote is null)
+            {
+                return false;
+            }
+
+            var checkVotes = _context.UserCheckVotes
+                .AsNoTracking()
+                .Where(item => item.UserCheckId == vote.ContentId
+                               && item.VoterId != vote.OwnerId
+                               && item.Reason != null
+                               && item.VoterRole == VoterRole.User);
+
+            checkVotes = checkVote.CheckOptionId is null
+                ? checkVotes.Where(item => item.CustomAnswer != null)
+                : checkVotes.Where(item => item.CheckOptionId == checkVote.CheckOptionId);
+
+            var topCheckId = await checkVotes
+                .OrderByDescending(item => item.CreatedAt)
+                .ThenByDescending(item => item.Id)
+                .Select(item => (Guid?)item.Id)
+                .FirstOrDefaultAsync(cancellationToken);
+            return topCheckId == vote.VoteId;
+        }
+
+        public async Task<(FreeAskOutcome Outcome, Guid? ConversationId)> AddFreeAskConversationAsync(
+            AskBackConversation conversation,
+            DateTime utcNow,
+            CancellationToken cancellationToken = default)
+        {
+            if (conversation.CreatorUserId is not { } askerId)
+            {
+                throw new ArgumentException("A free ask back needs an asker.", nameof(conversation));
+            }
+
+            await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+
+            var existingForVote = await FindConversationIdByVoteAsync(conversation.VoteId, cancellationToken);
+            if (existingForVote is { } found)
+            {
+                return (FreeAskOutcome.AlreadyExists, found);
+            }
+
+            // One conditional update decides who spends the free ask. It runs in this transaction, so a failed insert
+            // below rolls it back and the free ask is not lost.
+            if (!await FreeAskConsumption.TryConsumeAsync(_context, askerId, utcNow, cancellationToken))
+            {
+                return (FreeAskOutcome.AlreadyUsed, null);
+            }
+
+            _context.AskBackConversations.Add(conversation);
+            try
+            {
+                await _context.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                return (FreeAskOutcome.Created, conversation.Id);
+            }
+            catch (DbUpdateException exception) when (IsUniqueViolation(exception, VoteConstraint))
+            {
+                // A concurrent request created the conversation first: undo the spend and return theirs.
+                await transaction.RollbackAsync(cancellationToken);
+                _context.ChangeTracker.Clear();
+                var existing = await FindConversationIdByVoteAsync(conversation.VoteId, cancellationToken);
+                return (FreeAskOutcome.AlreadyExists, existing ?? throw exception);
+            }
+        }
+
         public async Task<IReadOnlyList<AskBackTopUpOptionResponse>> ListTopUpOptionsAsync(
             CancellationToken cancellationToken = default)
         {

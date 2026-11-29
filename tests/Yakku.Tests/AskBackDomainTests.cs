@@ -400,4 +400,72 @@ public class AskBackDomainTests
         Assert.Throws<AppException>(() => AskBackCursor.TryDecode("not-base64!"));
         Assert.Throws<AppException>(() => AskBackCursor.TryDecode(Convert.ToBase64String("nope"u8.ToArray())));
     }
+
+    // ---- the user's one free ask back ----
+
+    private static AskBackConversation NewFreeAsk(Guid asker)
+    {
+        return AskBackConversation.Create(
+            ShareContentType.Poll, Guid.NewGuid(), Guid.NewGuid(), asker, Guid.NewGuid(), Now, isFreeAsk: true);
+    }
+
+    [Fact]
+    public void Create_MarksAConversationStartedWithTheFreeAsk()
+    {
+        Assert.False(NewConversation().IsFreeAsk);
+        Assert.True(NewFreeAsk(Guid.NewGuid()).IsFreeAsk);
+    }
+
+    [Fact]
+    public void FreeAsk_AllowsTheFreeAskLimit_ThenTheChatIsDone()
+    {
+        var asker = Guid.NewGuid();
+        var conversation = NewFreeAsk(asker);
+        var limit = AskBackOptions.FreeAskMessageLimit;
+
+        Assert.Equal(limit, conversation.MessagesLeft(asker, limit));
+        Assert.Equal(AskBackSendResult.Ok, conversation.TryRecordMessage(asker, limit, Now));
+        Assert.Equal(AskBackSendResult.Ok, conversation.TryRecordMessage(conversation.VoterUserId!.Value, limit, Now));
+
+        Assert.Equal(AskBackTurn.Done, conversation.TurnFor(asker, limit));
+        Assert.Equal(0, conversation.MessagesLeft(asker, limit));
+        Assert.Equal(AskBackSendResult.LimitReached, conversation.TryRecordMessage(asker, limit, Now));
+    }
+
+    [Fact]
+    public void FinishedFreeAsk_OnALockedCard_CanBeContinuedWithAPlan_ButOtherLockedChatsCannot()
+    {
+        var asker = Guid.NewGuid();
+        var free = NewFreeAsk(asker);
+        free.TryRecordMessage(asker, 1, Now);
+        free.TryRecordMessage(free.VoterUserId!.Value, 1, Now);
+
+        // Locked card, budget used up: only the free-ask chat offers the upgrade.
+        Assert.True(free.CanContinueWithPlan(asker, 1, unlocked: false, paused: false));
+        Assert.False(free.CanContinueWithPlan(Guid.NewGuid(), 1, unlocked: false, paused: false));
+        Assert.False(NewConversation(asker).CanContinueWithPlan(asker, 1, unlocked: false, paused: false));
+
+        // Not yet used up: nothing to continue.
+        var fresh = NewFreeAsk(asker);
+        Assert.False(fresh.CanContinueWithPlan(asker, 1, unlocked: false, paused: false));
+
+        // A blocked chat is never continued.
+        free.TryBlock(free.VoterUserId!.Value, Now);
+        Assert.False(free.CanContinueWithPlan(asker, 1, unlocked: false, paused: false));
+    }
+
+    [Fact]
+    public void User_FreeAsk_IsAvailableOnce_AndTheFirstConsumeStaysOnRecord()
+    {
+        var user = new User("+15550001111", "free-ask-anon");
+        Assert.True(user.FreeAskAvailable);
+        Assert.Null(user.FreeAskConsumedAt);
+
+        Assert.True(user.ConsumeFreeAsk(Now));
+        Assert.False(user.FreeAskAvailable);
+        Assert.Equal(Now, user.FreeAskConsumedAt);
+
+        Assert.False(user.ConsumeFreeAsk(Now.AddDays(1)));
+        Assert.Equal(Now, user.FreeAskConsumedAt);
+    }
 }

@@ -354,14 +354,15 @@ namespace Yakku.Infrastructure.Persistence.Repositories
         /// <summary>What decides whether asking back on a reason needs an unlock.</summary>
         private sealed record LockState(
             bool CardOpen,
-            bool CardHasConversation,
+            bool FreeAskAvailable,
             HashSet<Guid> ConversationVoteIds,
             bool Revealed);
 
         /// <summary>
         /// The card is open when it was unlocked on its own, unlocked through a plan that is still running, or the
         /// owner's active plan has no ticket limit (asking back unlocks it). Otherwise only a reason that already has
-        /// a conversation, or the free top reason while the card has none, can be asked back.
+        /// a conversation, or the readable top reason while the owner still has their one free ask back (per user,
+        /// not per card), can be asked back.
         /// </summary>
         private async Task<LockState> GetLockStateAsync(
             Guid ownerId,
@@ -397,7 +398,11 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             // Reading every reason needs the card bought on its own or an active paid plan. Same rule as
             // CardAccess.ReasonsRevealed: a plan that has ended hides them again (only the free top reason stays).
             var revealed = unlockSource == CardUnlockSource.Purchase || planActive;
-            return new LockState(open, voteIds.Count > 0, voteIds.ToHashSet(), revealed);
+            var freeAskAvailable = await _context.Users
+                .AsNoTracking()
+                .AnyAsync(user => user.Id == ownerId && user.FreeAskConsumedAt == null, cancellationToken);
+
+            return new LockState(open, freeAskAvailable, voteIds.ToHashSet(), revealed);
         }
 
         private static bool IsLocked(bool canAskBack, bool isTop, Guid voteId, LockState state)
@@ -407,7 +412,7 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                 return false;
             }
 
-            return !(isTop && !state.CardHasConversation);
+            return !(isTop && state.FreeAskAvailable);
         }
 
         /// <summary>
@@ -480,11 +485,19 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                 ?? rows.FirstOrDefault();
 
             return rows
-                .Select(row => ToCustomAnswer(row, state, hidden: !state.Revealed && !ReferenceEquals(row, free)))
+                .Select(row => ToCustomAnswer(
+                    row,
+                    state,
+                    hidden: !state.Revealed && !ReferenceEquals(row, free),
+                    isFree: ReferenceEquals(row, free)))
                 .ToList();
         }
 
-        private static CustomAnswerResponse ToCustomAnswer(CustomAnswerRow row, LockState state, bool hidden)
+        /// <param name="isFree">
+        /// The one custom answer left open on the free plan. Only it, and only with a reason to ask about, can use the
+        /// user's free ask back.
+        /// </param>
+        private static CustomAnswerResponse ToCustomAnswer(CustomAnswerRow row, LockState state, bool hidden, bool isFree)
         {
             return new CustomAnswerResponse
             {
@@ -493,7 +506,7 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                 Reason = hidden ? null : row.Reason,
                 CreatedAt = row.CreatedAt,
                 CanAskBack = row.CanAskBack,
-                AskBackLocked = IsLocked(row.CanAskBack, isTop: true, row.Id, state),
+                AskBackLocked = IsLocked(row.CanAskBack, isFree && row.Reason is not null, row.Id, state),
                 IsHidden = hidden,
                 ReasonReportStatus = row.Reason is null ? ReasonReportState.None : StateOf(row.Report)
             };

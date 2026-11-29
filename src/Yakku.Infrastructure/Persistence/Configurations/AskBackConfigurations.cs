@@ -72,6 +72,10 @@ namespace Yakku.Infrastructure.Persistence.Configurations
                 .HasColumnName("top_up_used")
                 .IsRequired()
                 .HasDefaultValue(0);
+            builder.Property(x => x.IsFreeAsk)
+                .HasColumnName("is_free_ask")
+                .IsRequired()
+                .HasDefaultValue(false);
 
             // Accounts that are permanently deleted leave the conversation behind for the other person.
             builder.HasOne<User>().WithMany().HasForeignKey(x => x.CreatorUserId).OnDelete(DeleteBehavior.SetNull);

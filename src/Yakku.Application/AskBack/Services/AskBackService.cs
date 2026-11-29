@@ -138,20 +138,31 @@ namespace Yakku.Application.AskBack.Services
             }
 
             // Who may ask back: a card unlocked by a plan ticket (or automatically by an unlimited plan) or on its
-            // own. A locked card cannot start a conversation: the free plan has no questions.
+            // own, or, once per user, a reason that is readable on the free plan (the user's one free ask back).
+            var useFreeAsk = false;
             var access = await _entitlements.GetCardAccessAsync(
                 userId, vote.ContentType, vote.ContentId, cancellationToken);
             if (!access.Unlocked)
             {
-                if (!access.CanAutoUnlock)
+                if (access.CanAutoUnlock)
                 {
-                    throw Locked();
+                    if (!await _entitlements.TryAutoUnlockAsync(
+                            userId, vote.ContentType, vote.ContentId, cancellationToken))
+                    {
+                        throw Locked();
+                    }
                 }
-
-                if (!await _entitlements.TryAutoUnlockAsync(
-                        userId, vote.ContentType, vote.ContentId, cancellationToken))
+                else
                 {
-                    throw Locked();
+                    // The free ask is the only way left, and only on a reason the owner can read for free. Spending
+                    // it is decided atomically when the conversation is saved.
+                    if (!await _repository.IsFreeAskAvailableAsync(userId, cancellationToken)
+                        || !await _repository.IsTopAskableReasonAsync(vote, cancellationToken))
+                    {
+                        throw Locked();
+                    }
+
+                    useFreeAsk = true;
                 }
             }
             else if (access.Paused)
@@ -162,15 +173,39 @@ namespace Yakku.Application.AskBack.Services
                     "Your plan has expired. Choose a plan to keep asking back on this card.");
             }
 
+            var now = _time.GetUtcNow().UtcDateTime;
             var conversation = AskBackConversation.Create(
                 vote.ContentType,
                 vote.ContentId,
                 vote.VoteId,
                 userId,
                 vote.VoterId,
-                _time.GetUtcNow().UtcDateTime);
+                now,
+                isFreeAsk: useFreeAsk);
 
-            var (conversationId, created) = await _repository.AddOrGetAsync(conversation, cancellationToken);
+            Guid conversationId;
+            bool created;
+            if (useFreeAsk)
+            {
+                var (outcome, freeId) = await _repository.AddFreeAskConversationAsync(
+                    conversation, now, cancellationToken);
+                if (outcome == FreeAskOutcome.AlreadyUsed)
+                {
+                    throw Locked();
+                }
+
+                conversationId = freeId!.Value;
+                created = outcome == FreeAskOutcome.Created;
+                if (created)
+                {
+                    // The profile shows whether the free ask is still available.
+                    await _cache.RemoveManyAsync(ResponseCacheKeys.AfterUserProfileChange(userId), cancellationToken);
+                }
+            }
+            else
+            {
+                (conversationId, created) = await _repository.AddOrGetAsync(conversation, cancellationToken);
+            }
 
             if (created)
             {
@@ -255,8 +290,8 @@ namespace Yakku.Application.AskBack.Services
                     // A card with no row here is treated as locked: the asker gets the free limit.
                     var access = batch.GetValueOrDefault((conversation.ContentType, conversation.ContentId));
                     accessByConversation[conversation.Id] = access is null
-                        ? (freeLimit, false, false)
-                        : (access.MessageLimit, access.Paused, access.Unlocked);
+                        ? (LimitFor(conversation, freeLimit, false), false, false)
+                        : (LimitFor(conversation, access.MessageLimit, access.Unlocked), access.Paused, access.Unlocked);
                 }
             }
 
@@ -835,7 +870,16 @@ namespace Yakku.Application.AskBack.Services
 
             var access = await _entitlements.GetCardAccessAsync(
                 askerId, conversation.ContentType, conversation.ContentId, cancellationToken);
-            return (access.MessageLimit, access.Paused, access.Unlocked);
+            return (LimitFor(conversation, access.MessageLimit, access.Unlocked), access.Paused, access.Unlocked);
+        }
+
+        /// <summary>
+        /// A conversation started with the free ask gets the free ask's own limit while its card is still locked
+        /// (a locked card otherwise gets no questions). Once the card is unlocked, the live limit applies.
+        /// </summary>
+        private static int? LimitFor(AskBackConversation conversation, int? cardLimit, bool unlocked)
+        {
+            return conversation.IsFreeAsk && !unlocked ? AskBackOptions.FreeAskMessageLimit : cardLimit;
         }
 
         /// <inheritdoc />
@@ -895,7 +939,7 @@ namespace Yakku.Application.AskBack.Services
             return new AppException(
                 403,
                 ApiErrorCodes.AskBackLocked,
-                "Unlock this card to ask back on this reason.");
+                "Unlock this card to ask back on this reason. Every account has one free ask back, on a reason you can read for free.");
         }
 
         private Task PublishStatusAsync(AskBackConversation conversation, CancellationToken cancellationToken)

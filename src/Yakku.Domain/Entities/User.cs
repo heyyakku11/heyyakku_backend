@@ -19,6 +19,15 @@ namespace Yakku.Domain.Entities
         /// <summary>The user's current plan and its dates. Every user has one; new users start on the free plan.</summary>
         public UserPlan UserPlan { get; private set; } = null!;
 
+        /// <summary>
+        /// When the user's one free ask back was spent: used to start a conversation, or marked consumed by buying
+        /// a plan or a card unlock. Null while it is still available. It is never refunded.
+        /// </summary>
+        public DateTime? FreeAskConsumedAt { get; private set; }
+
+        /// <summary>The user still has their one free ask back.</summary>
+        public bool FreeAskAvailable => FreeAskConsumedAt is null;
+
         /// <summary>How the user appears in the app. Unique, compared without regard to case.</summary>
         public string AnonymousName { get; private set; } = string.Empty;
 
@@ -76,6 +85,21 @@ namespace Yakku.Domain.Entities
         {
             return UserPlan ?? throw new InvalidOperationException(
                 "The user's plan is not loaded. Load the user with its UserPlan.");
+        }
+
+        /// <summary>
+        /// Spends the free ask back. False when it was already spent (the first time stays on record).
+        /// </summary>
+        public bool ConsumeFreeAsk(DateTime utcNow)
+        {
+            if (FreeAskConsumedAt is not null)
+            {
+                return false;
+            }
+
+            FreeAskConsumedAt = utcNow;
+            UpdatedAt = utcNow;
+            return true;
         }
 
         public void RecordLogin()

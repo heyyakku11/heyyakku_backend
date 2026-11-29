@@ -45,6 +45,12 @@ namespace Yakku.Application.Entitlements
 
         /// <summary>True when there is no limit on questions per reason.</summary>
         public bool UnlimitedMessages { get; set; }
+
+        /// <summary>
+        /// The caller still has their one free ask back (per account, not per card). It starts a conversation on one
+        /// reason that is readable on the free plan; buying a plan or card unlock spends it too.
+        /// </summary>
+        public bool FreeAskAvailable { get; set; }
     }
 
     public class ActivatePlanRequest

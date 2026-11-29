@@ -311,6 +311,9 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             {
                 // Buying a paid plan gives the asker a fresh question budget, as the payment path does.
                 await AskBackBudgetReset.ForPlanPurchaseAsync(_context, userId, plan.AskBackMessageLimit, cancellationToken);
+
+                // A paid plan also counts as having used the user's one free ask back.
+                await FreeAskConsumption.TryConsumeAsync(_context, userId, utcNow, cancellationToken);
             }
 
             user.ActivatePlan(plan, utcNow);
@@ -318,6 +321,21 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             await transaction.CommitAsync(cancellationToken);
 
             return await GetUserPlanAsync(userId, utcNow, cancellationToken);
+        }
+
+        public Task<bool> IsFreeAskAvailableAsync(Guid userId, CancellationToken cancellationToken = default)
+        {
+            return _context.Users
+                .AsNoTracking()
+                .AnyAsync(user => user.Id == userId && user.FreeAskConsumedAt == null, cancellationToken);
+        }
+
+        public Task<bool> ConsumeFreeAskAsync(
+            Guid userId,
+            DateTime utcNow,
+            CancellationToken cancellationToken = default)
+        {
+            return FreeAskConsumption.TryConsumeAsync(_context, userId, utcNow, cancellationToken);
         }
 
         public Task SaveAsync(CancellationToken cancellationToken = default)

@@ -56,6 +56,12 @@ namespace Yakku.Domain.Entities
         /// <summary>Top-up credits still available.</summary>
         public int TopUpCreditsLeft => Math.Max(0, TopUpGranted - TopUpUsed);
 
+        /// <summary>
+        /// Started with the asker's one free ask back (not through an unlocked card). While its card stays locked it
+        /// gets the free ask's own message limit; once the card is unlocked or a plan is active the live limit applies.
+        /// </summary>
+        public bool IsFreeAsk { get; private set; }
+
         public ICollection<AskBackParticipant> Participants { get; private set; } = new List<AskBackParticipant>();
         public ICollection<AskBackMessage> Messages { get; private set; } = new List<AskBackMessage>();
 
@@ -69,7 +75,8 @@ namespace Yakku.Domain.Entities
             Guid voteId,
             Guid creatorUserId,
             Guid voterUserId,
-            DateTime utcNow)
+            DateTime utcNow,
+            bool isFreeAsk = false)
         {
             if (creatorUserId == voterUserId)
             {
@@ -86,7 +93,8 @@ namespace Yakku.Domain.Entities
                 VoterUserId = voterUserId,
                 Status = AskBackStatus.Active,
                 CreatedAt = utcNow,
-                LastActivityAt = utcNow
+                LastActivityAt = utcNow,
+                IsFreeAsk = isFreeAsk
             };
             conversation.Participants.Add(AskBackParticipant.Create(conversation.Id, creatorUserId, utcNow));
             conversation.Participants.Add(AskBackParticipant.Create(conversation.Id, voterUserId, utcNow));
@@ -275,12 +283,13 @@ namespace Yakku.Domain.Entities
         }
 
         /// <summary>
-        /// The asker can continue this conversation by buying Lite or Love: the card is unlocked, the chat is not blocked,
-        /// and either the budget is used up or the card is paused. Blocked chats are never continued this way.
+        /// The asker can continue this conversation by buying Lite or Love: the card is unlocked (or the chat was started
+        /// with the free ask, which leaves its card locked), the chat is not blocked, and either the budget is used up
+        /// or the card is paused. Blocked chats are never continued this way.
         /// </summary>
         public bool CanContinueWithPlan(Guid userId, int? limit, bool unlocked, bool paused)
         {
-            if (CreatorUserId != userId || Status == AskBackStatus.Blocked || !unlocked)
+            if (CreatorUserId != userId || Status == AskBackStatus.Blocked || (!unlocked && !IsFreeAsk))
             {
                 return false;
             }

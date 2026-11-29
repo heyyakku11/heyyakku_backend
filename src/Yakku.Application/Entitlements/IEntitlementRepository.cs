@@ -76,6 +76,15 @@ namespace Yakku.Application.Entitlements
             DateTime utcNow,
             CancellationToken cancellationToken = default);
 
+        /// <summary>Whether the user still has their one free ask back.</summary>
+        Task<bool> IsFreeAskAvailableAsync(Guid userId, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Marks the user's one free ask back as spent (buying anything counts as using it). Does nothing when it
+        /// was already spent. Returns true only when this call spent it.
+        /// </summary>
+        Task<bool> ConsumeFreeAskAsync(Guid userId, DateTime utcNow, CancellationToken cancellationToken = default);
+
         Task SaveAsync(CancellationToken cancellationToken = default);
     }
 }

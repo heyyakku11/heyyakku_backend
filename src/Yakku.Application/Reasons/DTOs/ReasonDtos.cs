@@ -24,9 +24,9 @@ namespace Yakku.Application.Reasons.DTOs
         public bool CanAskBack { get; set; }
 
         /// <summary>
-        /// True when asking back on this reason needs the card to be unlocked first: the card is not unlocked, this
-        /// is not the option's one free (top) reason, and the card's free ask back is gone or belongs to another
-        /// reason. The app shows the unlock sheet instead of opening a chat.
+        /// True when asking back on this reason needs the card to be unlocked first: the card is not unlocked, no
+        /// conversation exists for this reason, and it cannot use the user's one free ask back (that is already spent,
+        /// or this is not the option's readable top reason). The app shows the unlock sheet instead of opening a chat.
         /// </summary>
         public bool AskBackLocked { get; set; }
 

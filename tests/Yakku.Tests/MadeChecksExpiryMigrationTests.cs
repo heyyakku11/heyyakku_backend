@@ -56,9 +56,13 @@ public sealed class MadeChecksExpiryMigrationTests
             await InsertCheckAsync(context, weeklyWithExpiry, weeklyMonday);
             await InsertCheckAsync(context, funCard, null);
 
+            // The row is written with SQL, not the current model: later migrations add columns to users, and this
+            // database is only migrated as far as Before.
             var user = new User("+15559" + Random.Shared.Next(100000, 999999), "migration-owner");
-            context.Users.Add(user);
-            await context.SaveChangesAsync();
+            await context.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO users ("Id", "PhoneNumber", "Status", "CreatedAt", "UpdatedAt", "AnonymousName")
+                VALUES ({user.Id}, {user.PhoneNumber}, {"Active"}, {DateTime.UtcNow}, {DateTime.UtcNow}, {user.AnonymousName})
+                """);
 
             var keepExpiry = DateTime.UtcNow.AddHours(2);
             var funExpiry = DateTime.UtcNow.AddHours(5);

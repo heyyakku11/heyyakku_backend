@@ -150,7 +150,7 @@ namespace Yakku.Application.Entitlements
         {
             var vote = await FindOwnedVoteAsync(userId, voteId, cancellationToken);
             var access = await GetCardAccessAsync(userId, vote.ContentType, vote.ContentId, cancellationToken);
-            return ToResponse(access);
+            return await ToResponseAsync(userId, access, cancellationToken);
         }
 
         public async Task<AskBackAccessResponse> GetOwnedCardAccessAsync(
@@ -165,7 +165,10 @@ namespace Yakku.Application.Entitlements
                 throw new AppException(404, ApiErrorCodes.NotFound, "Card not found");
             }
 
-            return ToResponse(await GetCardAccessAsync(userId, type, contentId, cancellationToken));
+            return await ToResponseAsync(
+                userId,
+                await GetCardAccessAsync(userId, type, contentId, cancellationToken),
+                cancellationToken);
         }
 
         public async Task<AskBackAccessResponse> UnlockAsync(
@@ -177,7 +180,7 @@ namespace Yakku.Application.Entitlements
             var access = await GetCardAccessAsync(userId, vote.ContentType, vote.ContentId, cancellationToken);
             if (access.Unlocked && !access.Paused)
             {
-                return ToResponse(access);
+                return await ToResponseAsync(userId, access, cancellationToken);
             }
 
             if (!access.CanUnlockWithPlan)
@@ -211,7 +214,10 @@ namespace Yakku.Application.Entitlements
                     "You have used every unlock ticket on your plan.");
             }
 
-            return ToResponse(await GetCardAccessAsync(userId, vote.ContentType, vote.ContentId, cancellationToken));
+            return await ToResponseAsync(
+                userId,
+                await GetCardAccessAsync(userId, vote.ContentType, vote.ContentId, cancellationToken),
+                cancellationToken);
         }
 
         public async Task<ActivatePlanResponse> ActivatePlanAsync(
@@ -284,6 +290,9 @@ namespace Yakku.Application.Entitlements
                 await _repository.SaveAsync(cancellationToken);
             }
 
+            // Buying a card unlock counts as using the user's one free ask back.
+            await _repository.ConsumeFreeAskAsync(userId, _time.GetUtcNow().UtcDateTime, cancellationToken);
+
             return new GrantCardUnlockResponse
             {
                 UserId = userId,
@@ -338,6 +347,16 @@ namespace Yakku.Application.Entitlements
             }
 
             return vote;
+        }
+
+        private async Task<AskBackAccessResponse> ToResponseAsync(
+            Guid userId,
+            CardAccess access,
+            CancellationToken cancellationToken)
+        {
+            var response = ToResponse(access);
+            response.FreeAskAvailable = await _repository.IsFreeAskAvailableAsync(userId, cancellationToken);
+            return response;
         }
 
         private static AskBackAccessResponse ToResponse(CardAccess access)

@@ -63,6 +63,15 @@ namespace Yakku.Application.Payments.Services
                         break;
                 }
 
+                // Buying a plan or a card unlock spends the buyer's free ask back, which the profile shows.
+                if (result.PurchaseType is PaymentPurchaseType.UserPlan or PaymentPurchaseType.CardUnlock
+                    && result.UserId != Guid.Empty)
+                {
+                    await _cache.RemoveManyAsync(
+                        ResponseCacheKeys.AfterUserProfileChange(result.UserId),
+                        cancellationToken);
+                }
+
                 // Lite and Love reset the asker budget on the buyer's chats, and a top-up changes one chat's count.
                 if (result.PurchaseType is PaymentPurchaseType.UserPlan or PaymentPurchaseType.ConversationTopUp
                     && result.UserId != Guid.Empty)

@@ -43,6 +43,28 @@ public sealed class UserProfileStatsTests
     }
 
     [SkippableFact]
+    public async Task TheProfile_ShowsTheFreeAsk_UntilItIsSpent()
+    {
+        Skip.IfNot(_fixture.IsAvailable, _fixture.SkipReason);
+        await using var context = _fixture.CreateContext();
+        var user = await AddUserAsync(context);
+
+        var before = await NewUserService(context).GetMeAsync(user.Id);
+        Assert.True(before!.Account.FreeAsk.Available);
+        Assert.Null(before.Account.FreeAsk.ConsumedAt);
+
+        // Buying a plan spends it automatically; the profile reads it from the user record.
+        await new EntitlementRepository(context).ActivatePlanAsync(
+            user.Id, Plan.YakkuLiteId, DateTime.UtcNow);
+        context.ChangeTracker.Clear();
+
+        var after = await NewUserService(context).GetMeAsync(user.Id);
+        Assert.False(after!.Account.FreeAsk.Available);
+        Assert.NotNull(after.Account.FreeAsk.ConsumedAt);
+        Assert.Equal("yakku_lite", after.Account.CurrentPlan.Code);
+    }
+
+    [SkippableFact]
     public async Task CardsMade_CountsPollsAndChecks_ButNotDrafts()
     {
         Skip.IfNot(_fixture.IsAvailable, _fixture.SkipReason);

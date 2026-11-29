@@ -22,6 +22,18 @@ namespace Yakku.Application.Users.DTOs
     {
         /// <summary>The user's current plan. Every user has one.</summary>
         public UserPlanResponse CurrentPlan { get; set; } = new();
+
+        /// <summary>The user's one free ask back: available until it is used or a plan or card unlock is bought.</summary>
+        public UserFreeAskResponse FreeAsk { get; set; } = new();
+    }
+
+    public class UserFreeAskResponse
+    {
+        /// <summary>True while the user can still start one ask back conversation for free.</summary>
+        public bool Available { get; set; } = true;
+
+        /// <summary>When it was spent (used, or consumed by a purchase); null while it is available.</summary>
+        public DateTime? ConsumedAt { get; set; }
     }
 
     public class UserStatsDetails

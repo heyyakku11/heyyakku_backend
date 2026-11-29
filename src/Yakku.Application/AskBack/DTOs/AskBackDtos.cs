@@ -105,7 +105,7 @@ namespace Yakku.Application.AskBack.DTOs
         public bool CanUnblock { get; set; }
 
         /// <summary>
-        /// Reasons still waiting on this card (for the "free ask back is used" unlock CTA). Null when not needed.
+        /// Reasons still waiting on this card (for the unlock CTA once the user's free ask back is used). Null when not needed.
         /// </summary>
         public int? WaitingReplies { get; set; }
 

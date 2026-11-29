@@ -22,6 +22,11 @@ namespace Yakku.Application.Users.Mapper
                         ActivatedAt = user.UserPlan?.PlanActivatedAt,
                         ExpiresAt = user.UserPlan?.PlanExpiresAt,
                         IsExpired = user.UserPlan is not null && !user.IsPlanActive(DateTime.UtcNow)
+                    },
+                    FreeAsk = new UserFreeAskResponse
+                    {
+                        Available = user.FreeAskAvailable,
+                        ConsumedAt = user.FreeAskConsumedAt
                     }
                 }
             };

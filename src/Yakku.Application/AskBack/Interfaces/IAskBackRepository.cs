@@ -15,6 +15,19 @@ namespace Yakku.Application.AskBack.Interfaces
         bool HasReason,
         int OtherVotes);
 
+    /// <summary>Result of trying to start a conversation with the asker's one free ask back.</summary>
+    public enum FreeAskOutcome
+    {
+        /// <summary>The conversation was created and the free ask spent.</summary>
+        Created = 0,
+
+        /// <summary>The user's free ask was already spent; nothing was created.</summary>
+        AlreadyUsed = 1,
+
+        /// <summary>This vote already had a conversation, created by a request that got there first.</summary>
+        AlreadyExists = 2
+    }
+
     /// <summary>Result of a recipient acknowledging a message.</summary>
     public enum AskBackAckOutcome
     {
@@ -172,6 +185,26 @@ namespace Yakku.Application.AskBack.Interfaces
         Task<int> CountReasonsOnCardAsync(
             ShareContentType contentType,
             Guid contentId,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>Whether the user still has their one free ask back.</summary>
+        Task<bool> IsFreeAskAvailableAsync(Guid userId, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Whether the vote is readable on the free plan, so the free ask can be used on it: the newest reason a
+        /// signed-in user gave for its option, the same one the owner's reasons list leaves open. For a custom answer
+        /// it is the one open custom answer (the newest registered user's answer that has a reason).
+        /// </summary>
+        Task<bool> IsTopAskableReasonAsync(AskBackVoteContext vote, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Spends the asker's free ask and creates the conversation in one transaction. If the free ask was already
+        /// spent nothing is created; if another request created this vote's conversation first, nothing is spent and
+        /// that conversation is returned.
+        /// </summary>
+        Task<(FreeAskOutcome Outcome, Guid? ConversationId)> AddFreeAskConversationAsync(
+            AskBackConversation conversation,
+            DateTime utcNow,
             CancellationToken cancellationToken = default);
 
         /// <summary>The conversation top-up options that are on sale now (price, questions added), cheapest first.</summary>

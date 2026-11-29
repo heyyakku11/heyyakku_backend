@@ -41,7 +41,7 @@ limit is read live, so a change also applies to conversations that already exist
 
 | Way to ask back | What it gives | Limit per reason | Expires |
 | --- | --- | --- | --- |
-| **Free ask back** | One per card, on the *top reason of any option*. | free plan's limit (1) | never |
+| **Free ask back** | One per **user**, on the *top reason of any option* of any card. | 1 question (`AskBack:FreeAskMessageLimit`) | never |
 | **Single-card unlock** (purchase) | Every reason on that card. | free plan's limit (1), or a higher active-plan limit | never |
 | **`yakku_lite`** | Unlock up to 3 cards of your choice (a ticket each). | 3 | 7 days after activation |
 | **`yakku_love`** | Unlimited cards, unlocked automatically on the first ask back. | unlimited | 30 days after activation |
@@ -49,9 +49,16 @@ limit is read live, so a change also applies to conversations that already exist
 - The *top reason* of an option is the newest visible reason from a registered user (guest reasons are skipped and a
   reason an admin blocked does not count). Each custom answer is its own option, so its reason is always its top.
   The reason and custom-answer lists put registered users' entries first, then guests', each group newest first.
-  Using the free ask back on one reason uses it for the whole card (blocking or closing does not refund it).
-  Everyone has this perk, including plan holders on cards they did not unlock. A per-card advisory lock makes the
-  check and the insert one step.
+  Custom answers: only the one open answer (below) counts as a top reason.
+- **The free ask back is per user, not per card.** Every new user starts with one (`users.free_ask_consumed_at` is
+  null). Starting a conversation on a readable reason of a card that is not unlocked spends it, once, for all cards;
+  blocking or closing the chat does not refund it. The spend is a conditional update in the same transaction as the
+  conversation insert, so concurrent starts on different cards spend it once and a lost race on the same vote undoes
+  it. If the card later gets unlocked (Lite, Love, single-card), that chat continues under the unlock's limit.
+- **Buying consumes it.** Activating a paid plan (`yakku_lite`, `yakku_love`) or buying a single card (`this_card`)
+  marks the free ask consumed (the first time is kept). A top-up does not. Existing users at migration time keep it
+  unless they already had a plan entitlement, a card unlock or a conversation as the asker.
+- The profile shows it as `account.freeAsk` (`available`, `consumedAt`), and `/access` returns `freeAskAvailable`.
 - Buying the same plan again while it is active restarts the period from that moment and resets the tickets
   (tickets are the unlocks with source `PLAN` created at or after `PlanActivatedAt`, counted under a per-owner lock).
 - **Expiry freezes plan chats.** When a plan ends, conversations on cards unlocked by it become read-only for both
@@ -120,7 +127,7 @@ Unlocking and access, base `/api/v1/ask-back`:
 
 `201` when created, `200` when it already existed. `400` own vote or no reason, `403` guest voter or an account that
 cannot take part or a blocked pair (`ASK_BACK_NOT_ALLOWED`), `403 ASK_BACK_LOCKED` when the card is not unlocked and
-this is not the card's free top reason, `403 ASK_BACK_PLAN_EXPIRED` on a card whose plan unlock is paused, `404`
+the reason is not a readable top reason or the user's free ask is already spent, `403 ASK_BACK_PLAN_EXPIRED` on a card whose plan unlock is paused, `404`
 unknown vote or not the owner. Concurrent calls are safe: the unique index on `vote_id` decides and the loser returns
 the winner's conversation.
 
@@ -221,7 +228,8 @@ who did not block; `409` for reopening or closing a blocked conversation.
 ### Reasons lists
 
 `ReasonResponse` and `CustomAnswerResponse` carry `askBackLocked`: true when asking back on that reason needs an
-unlock (the card is not unlocked, the reason is not the one free top reason, and no conversation exists for it). The
+unlock (the card is not unlocked, no conversation exists for it, and the reason is not a readable top reason or the
+user's one free ask is already spent). The
 app opens the unlock sheet instead of a chat.
 
 On the free plan only each option's top reason is readable. Every other reason of the option comes with

@@ -302,6 +302,12 @@ namespace Yakku.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("creator_user_id");
 
+                    b.Property<bool>("IsFreeAsk")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_free_ask");
+
                     b.Property<DateTime>("LastActivityAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_activity_at");
@@ -3277,6 +3283,10 @@ namespace Yakku.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime?>("FreeAskConsumedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("free_ask_consumed_at");
 
                     b.Property<DateTime?>("LoginAt")
                         .HasColumnType("timestamp with time zone");

@@ -44,6 +44,11 @@ namespace Yakku.Infrastructure.Persistence.Configurations
             builder.Property(x => x.UpdatedAt)
                 .IsRequired();
 
+            // Null while the user's one free ask back is available; set once, by starting a free-ask conversation
+            // or by buying a plan or card unlock.
+            builder.Property(x => x.FreeAskConsumedAt)
+                .HasColumnName("free_ask_consumed_at");
+
             builder.HasIndex(x => x.PhoneNumber)
                 .IsUnique()
                 .HasDatabaseName("IX_Users_PhoneNumber");

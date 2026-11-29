@@ -33,20 +33,269 @@ public sealed class AskBackEntitlementIntegrationTests
 
     // ---- a card bought on its own, or locked ----
 
+    // ---- the user's one free ask back (per user, not per card) ----
+
     [SkippableFact]
-    public async Task Free_CannotStartAConversation_OnAnyLockedCard_EvenItsTopReason()
+    public async Task FreeAsk_ANewUser_StartsOneConversation_OnTheTopReason_WithOneQuestion()
     {
         Skip.IfNot(_fixture.IsAvailable, _fixture.SkipReason);
         await using var context = _fixture.CreateContext();
         var scene = await AskBackIntegrationTests.SceneAsync(context);
         var service = AskBackIntegrationTests.ServiceFor(context);
+        var entitlements = AskBackIntegrationTests.EntitlementsFor(context);
+        var optionA = scene.Poll.Options.First().Id;
 
-        // The free plan has no questions: the reason is locked even though it is the top reason of its option.
+        // Every new account has the free ask, and the card's top reason is open for it.
+        Assert.Null(await FreeAskConsumedAtAsync(context, scene.Asker.Id));
+        var access = await entitlements.GetAccessAsync(scene.Asker.Id, scene.Vote.Id);
+        Assert.True(access.FreeAskAvailable);
+        Assert.False(access.Unlocked);
+        var before = await new ReasonRepository(context).GetPollOptionReasonsAsync(scene.Poll.Id, scene.Asker.Id, optionA);
+        Assert.False(Assert.Single(before!.Items).AskBackLocked);
+
+        var (conversation, created) = await service.CreateConversationAsync(
+            scene.Asker.Id, new CreateAskBackConversationRequest { VoteId = scene.Vote.Id });
+
+        // It is spent, the chat is marked as a free ask, and the asker gets one question.
+        Assert.True(created);
+        Assert.NotNull(await FreeAskConsumedAtAsync(context, scene.Asker.Id));
+        Assert.True(await context.AskBackConversations.AsNoTracking()
+            .Where(item => item.Id == conversation.Id).Select(item => item.IsFreeAsk).SingleAsync());
+        Assert.Equal(("me", true, (int?)1), (conversation.Turn, conversation.CanSend, conversation.MessagesLeft));
+        Assert.False((await entitlements.GetAccessAsync(scene.Asker.Id, scene.Vote.Id)).FreeAskAvailable);
+
+        // Tapping the same reason again returns the chat; nothing else is spent.
+        var (again, createdAgain) = await service.CreateConversationAsync(
+            scene.Asker.Id, new CreateAskBackConversationRequest { VoteId = scene.Vote.Id });
+        Assert.False(createdAgain);
+        Assert.Equal(conversation.Id, again.Id);
+
+        // One question, one reply, then the chat is done until the asker buys something.
+        await service.SendMessageAsync(scene.Asker.Id, conversation.Id, AskBackIntegrationTests.Send("Why?"));
+        var twice = await Assert.ThrowsAsync<AppException>(() => service.SendMessageAsync(
+            scene.Asker.Id, conversation.Id, AskBackIntegrationTests.Send("Hello?")));
+        Assert.Equal(ApiErrorCodes.AskBackNotYourTurn, twice.ErrorCode);
+        await service.SendMessageAsync(scene.Voter.Id, conversation.Id, AskBackIntegrationTests.Send("Because."));
+
+        var done = await service.GetConversationAsync(scene.Asker.Id, conversation.Id);
+        Assert.Equal("done", done.Turn);
+        Assert.False(done.CanSend);
+        Assert.Equal(0, done.MessagesLeft);
+        Assert.True(done.CanUpgrade);
+        Assert.Null((await service.GetConversationAsync(scene.Voter.Id, conversation.Id)).MessagesLeft);
+        var limit = await Assert.ThrowsAsync<AppException>(() => service.SendMessageAsync(
+            scene.Asker.Id, conversation.Id, AskBackIntegrationTests.Send("One more")));
+        Assert.Equal(ApiErrorCodes.AskBackLimitReached, limit.ErrorCode);
+    }
+
+    [SkippableFact]
+    public async Task FreeAsk_IsPerUser_ASecondCard_IsLocked_EvenOnItsTopReason()
+    {
+        Skip.IfNot(_fixture.IsAvailable, _fixture.SkipReason);
+        await using var context = _fixture.CreateContext();
+        var scene = await AskBackIntegrationTests.SceneAsync(context);
+        var service = AskBackIntegrationTests.ServiceFor(context);
+        await service.CreateConversationAsync(
+            scene.Asker.Id, new CreateAskBackConversationRequest { VoteId = scene.Vote.Id });
+
+        // The asker's other card has a top reason too, but the free ask is gone for the whole account.
+        var second = await CardWithReasonAsync(context, scene.Asker.Id);
+        var reasons = await new ReasonRepository(context)
+            .GetPollOptionReasonsAsync(second.Poll.Id, scene.Asker.Id, second.Poll.Options.First().Id);
+        Assert.True(Assert.Single(reasons!.Items).AskBackLocked);
+        Assert.False((await AskBackIntegrationTests.EntitlementsFor(context)
+            .GetOwnedCardAccessAsync(scene.Asker.Id, "poll", second.Poll.Id)).FreeAskAvailable);
+
         var locked = await Assert.ThrowsAsync<AppException>(() => service.CreateConversationAsync(
-            scene.Asker.Id, new CreateAskBackConversationRequest { VoteId = scene.Vote.Id }));
+            scene.Asker.Id, new CreateAskBackConversationRequest { VoteId = second.Vote.Id }));
         Assert.Equal(403, locked.StatusCode);
         Assert.Equal(ApiErrorCodes.AskBackLocked, locked.ErrorCode);
-        Assert.Equal(0, await context.AskBackConversations.CountAsync(c => c.VoteId == scene.Vote.Id));
+        Assert.Equal(0, await context.AskBackConversations.CountAsync(item => item.VoteId == second.Vote.Id));
+    }
+
+    [SkippableFact]
+    public async Task FreeAsk_ClosingOrBlockingTheChat_DoesNotRefundIt()
+    {
+        Skip.IfNot(_fixture.IsAvailable, _fixture.SkipReason);
+        await using var context = _fixture.CreateContext();
+        var scene = await AskBackIntegrationTests.SceneAsync(context);
+        var service = AskBackIntegrationTests.ServiceFor(context);
+        var (conversation, _) = await service.CreateConversationAsync(
+            scene.Asker.Id, new CreateAskBackConversationRequest { VoteId = scene.Vote.Id });
+        var other = await CardWithReasonAsync(context, scene.Asker.Id);
+        var request = new CreateAskBackConversationRequest { VoteId = other.Vote.Id };
+
+        await service.CloseAsync(scene.Asker.Id, conversation.Id);
+        var afterClose = await Assert.ThrowsAsync<AppException>(() => service.CreateConversationAsync(scene.Asker.Id, request));
+        Assert.Equal(ApiErrorCodes.AskBackLocked, afterClose.ErrorCode);
+
+        await service.ReopenAsync(scene.Asker.Id, conversation.Id);
+        await service.BlockAsync(scene.Voter.Id, conversation.Id, new BlockAskBackRequest { Reason = "Spam" });
+        var afterBlock = await Assert.ThrowsAsync<AppException>(() => service.CreateConversationAsync(scene.Asker.Id, request));
+        Assert.Equal(ApiErrorCodes.AskBackLocked, afterBlock.ErrorCode);
+        Assert.NotNull(await FreeAskConsumedAtAsync(context, scene.Asker.Id));
+    }
+
+    [SkippableFact]
+    public async Task FreeAsk_NeedsTheReadableTopReason_AndARefusalKeepsIt()
+    {
+        Skip.IfNot(_fixture.IsAvailable, _fixture.SkipReason);
+        await using var context = _fixture.CreateContext();
+        var scene = await AskBackIntegrationTests.SceneAsync(context);
+        var optionA = scene.Poll.Options.First().Id;
+        var newer = await AddVoteAsync(context, scene.Poll, optionA, "A newer reason");
+        var service = AskBackIntegrationTests.ServiceFor(context);
+
+        // The scene's reason is no longer the top one: it is hidden on the free plan, so it cannot use the free ask.
+        var reasons = await new ReasonRepository(context).GetPollOptionReasonsAsync(scene.Poll.Id, scene.Asker.Id, optionA);
+        Assert.False(reasons!.Items.Single(item => item.Id == newer.Vote.Id).AskBackLocked);
+        Assert.True(reasons.Items.Single(item => item.Id == scene.Vote.Id).AskBackLocked);
+
+        var refused = await Assert.ThrowsAsync<AppException>(() => service.CreateConversationAsync(
+            scene.Asker.Id, new CreateAskBackConversationRequest { VoteId = scene.Vote.Id }));
+        Assert.Equal(ApiErrorCodes.AskBackLocked, refused.ErrorCode);
+        Assert.Equal(0, await context.AskBackConversations.CountAsync(item => item.VoteId == scene.Vote.Id));
+        Assert.Null(await FreeAskConsumedAtAsync(context, scene.Asker.Id));
+
+        // The refusal did not spend it: the top reason still can.
+        var (_, created) = await service.CreateConversationAsync(
+            scene.Asker.Id, new CreateAskBackConversationRequest { VoteId = newer.Vote.Id });
+        Assert.True(created);
+        Assert.NotNull(await FreeAskConsumedAtAsync(context, scene.Asker.Id));
+    }
+
+    [SkippableFact]
+    public async Task FreeAsk_OnCustomAnswers_OnlyTheOneOpenAnswerCanUseIt()
+    {
+        Skip.IfNot(_fixture.IsAvailable, _fixture.SkipReason);
+        await using var context = _fixture.CreateContext();
+        var owner = await AskBackIntegrationTests.AddUserAsync(context);
+        var poll = await AskBackIntegrationTests.AddPollAsync(context, owner.Id);
+        var first = await AddCustomAnswerAsync(context, poll, "One", "Because one");
+        await AddCustomAnswerAsync(context, poll, "Two", "Because two");
+        var third = await AddCustomAnswerAsync(context, poll, "Three", "Because three");
+        var service = AskBackIntegrationTests.ServiceFor(context);
+
+        var list = await new ReasonRepository(context).GetPollCustomAnswersAsync(poll.Id, owner.Id);
+        Assert.False(list!.Items.Single(item => item.Id == third).AskBackLocked);
+        Assert.All(list.Items.Where(item => item.Id != third), item => Assert.True(item.AskBackLocked));
+
+        var refused = await Assert.ThrowsAsync<AppException>(() => service.CreateConversationAsync(
+            owner.Id, new CreateAskBackConversationRequest { VoteId = first }));
+        Assert.Equal(ApiErrorCodes.AskBackLocked, refused.ErrorCode);
+        Assert.Null(await FreeAskConsumedAtAsync(context, owner.Id));
+
+        var (_, created) = await service.CreateConversationAsync(
+            owner.Id, new CreateAskBackConversationRequest { VoteId = third });
+        Assert.True(created);
+        Assert.NotNull(await FreeAskConsumedAtAsync(context, owner.Id));
+    }
+
+    [SkippableFact]
+    public async Task FreeAsk_ConcurrentStartsOnDifferentCards_SpendItOnce()
+    {
+        Skip.IfNot(_fixture.IsAvailable, _fixture.SkipReason);
+        await using var setup = _fixture.CreateContext();
+        var asker = await AskBackIntegrationTests.AddUserAsync(setup);
+        var voteIds = new List<Guid>();
+        for (var i = 0; i < 4; i++)
+        {
+            voteIds.Add((await CardWithReasonAsync(setup, asker.Id)).Vote.Id);
+        }
+
+        var outcomes = await Task.WhenAll(voteIds.Select(async voteId =>
+        {
+            await using var context = _fixture.CreateContext();
+            try
+            {
+                await AskBackIntegrationTests.ServiceFor(context).CreateConversationAsync(
+                    asker.Id, new CreateAskBackConversationRequest { VoteId = voteId });
+                return (string?)null;
+            }
+            catch (AppException exception)
+            {
+                return exception.ErrorCode;
+            }
+        }));
+
+        Assert.Equal(1, outcomes.Count(code => code is null));
+        Assert.All(outcomes.Where(code => code is not null), code => Assert.Equal(ApiErrorCodes.AskBackLocked, code));
+        Assert.Equal(1, await setup.AskBackConversations.CountAsync(item => item.CreatorUserId == asker.Id));
+    }
+
+    [SkippableTheory]
+    [InlineData(Plan.ThisCardCode)]
+    [InlineData(Plan.YakkuLiteCode)]
+    [InlineData(Plan.YakkuLoveCode)]
+    public async Task BuyingAPlanOrACard_ConsumesTheFreeAsk(string bought)
+    {
+        Skip.IfNot(_fixture.IsAvailable, _fixture.SkipReason);
+        await using var context = _fixture.CreateContext();
+        var scene = await AskBackIntegrationTests.SceneAsync(context);
+        var entitlements = AskBackIntegrationTests.EntitlementsFor(context);
+        Assert.Null(await FreeAskConsumedAtAsync(context, scene.Asker.Id));
+
+        if (bought == Plan.ThisCardCode)
+        {
+            var otherCard = await CardWithReasonAsync(context, scene.Asker.Id);
+            await entitlements.GrantCardUnlockAsync(scene.Asker.Id, "poll", otherCard.Poll.Id);
+        }
+        else
+        {
+            await AskBackIntegrationTests.ActivatePlanAsync(context, scene.Asker.Id, bought);
+        }
+
+        var consumedAt = await FreeAskConsumedAtAsync(context, scene.Asker.Id);
+        Assert.NotNull(consumedAt);
+        Assert.False((await entitlements.GetAccessAsync(scene.Asker.Id, scene.Vote.Id)).FreeAskAvailable);
+
+        // Buying again keeps the first time on record.
+        await AskBackIntegrationTests.ActivatePlanAsync(context, scene.Asker.Id, Plan.YakkuLiteCode);
+        Assert.Equal(consumedAt, await FreeAskConsumedAtAsync(context, scene.Asker.Id));
+
+        // The top reason of a card that is still locked no longer has a free ask to use. (Love opens cards by itself.)
+        if (bought != Plan.YakkuLoveCode)
+        {
+            var reasons = await new ReasonRepository(context)
+                .GetPollOptionReasonsAsync(scene.Poll.Id, scene.Asker.Id, scene.Poll.Options.First().Id);
+            Assert.True(reasons!.Items.Single(item => item.Id == scene.Vote.Id).AskBackLocked);
+            var locked = await Assert.ThrowsAsync<AppException>(() => AskBackIntegrationTests.ServiceFor(context)
+                .CreateConversationAsync(scene.Asker.Id, new CreateAskBackConversationRequest { VoteId = scene.Vote.Id }));
+            Assert.Equal(ApiErrorCodes.AskBackLocked, locked.ErrorCode);
+        }
+    }
+
+    [SkippableFact]
+    public async Task FreeAsk_ThenLite_ContinuesTheSameChat_WithAFreshLiteBudgetOnceTheCardIsUnlocked()
+    {
+        Skip.IfNot(_fixture.IsAvailable, _fixture.SkipReason);
+        await using var context = _fixture.CreateContext();
+        var scene = await AskBackIntegrationTests.SceneAsync(context);
+        var service = AskBackIntegrationTests.ServiceFor(context);
+        var (conversation, _) = await service.CreateConversationAsync(
+            scene.Asker.Id, new CreateAskBackConversationRequest { VoteId = scene.Vote.Id });
+        await service.SendMessageAsync(scene.Asker.Id, conversation.Id, AskBackIntegrationTests.Send("Free Q"));
+        await service.SendMessageAsync(scene.Voter.Id, conversation.Id, AskBackIntegrationTests.Send("Free A"));
+        Assert.Equal("done", (await service.GetConversationAsync(scene.Asker.Id, conversation.Id)).Turn);
+
+        // Lite, then a ticket on this card: the chat continues with Lite's three questions, not three minus one.
+        await AskBackIntegrationTests.ActivatePlanAsync(context, scene.Asker.Id, Plan.YakkuLiteCode);
+        var unlocked = await AskBackIntegrationTests.EntitlementsFor(context).UnlockAsync(scene.Asker.Id, scene.Vote.Id);
+        Assert.Equal(2, unlocked.TicketsLeft);
+
+        var after = await service.GetConversationAsync(scene.Asker.Id, conversation.Id);
+        Assert.Equal("me", after.Turn);
+        Assert.Equal(3, after.MessagesLeft);
+        Assert.True(after.CanSend);
+        Assert.Equal(1, await context.AskBackConversations.CountAsync(item => item.CreatorUserId == scene.Asker.Id));
+    }
+
+    private static Task<DateTime?> FreeAskConsumedAtAsync(YakkuDbContext context, Guid userId)
+    {
+        return context.Users.AsNoTracking()
+            .Where(user => user.Id == userId)
+            .Select(user => user.FreeAskConsumedAt)
+            .SingleAsync();
     }
 
     [SkippableFact]
