@@ -51,7 +51,8 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             var rows = await _context.PollVotes
                 .AsNoTracking()
                 .Where(vote => vote.PollId == pollId && vote.VoterId != ownerId && vote.PollOptionId == optionId && vote.Reason != null)
-                .OrderByDescending(vote => vote.CreatedAt)
+                .OrderByDescending(vote => vote.VoterRole == VoterRole.User)
+                .ThenByDescending(vote => vote.CreatedAt)
                 .ThenByDescending(vote => vote.Id)
                 .Select(vote => new
                 {
@@ -107,7 +108,8 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             var rows = await _context.UserCheckVotes
                 .AsNoTracking()
                 .Where(vote => vote.UserCheckId == userCheckId && vote.VoterId != ownerId && vote.CheckOptionId == optionId && vote.Reason != null)
-                .OrderByDescending(vote => vote.CreatedAt)
+                .OrderByDescending(vote => vote.VoterRole == VoterRole.User)
+                .ThenByDescending(vote => vote.CreatedAt)
                 .ThenByDescending(vote => vote.Id)
                 .Select(vote => new
                 {
@@ -152,7 +154,8 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             var rows = await _context.PollVotes
                 .AsNoTracking()
                 .Where(vote => vote.PollId == pollId && vote.VoterId != ownerId && vote.CustomAnswer != null)
-                .OrderByDescending(vote => vote.CreatedAt)
+                .OrderByDescending(vote => vote.VoterRole == VoterRole.User)
+                .ThenByDescending(vote => vote.CreatedAt)
                 .ThenByDescending(vote => vote.Id)
                 .Select(vote => new CustomAnswerRow(
                     vote.Id,
@@ -200,7 +203,8 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             var rows = await _context.UserCheckVotes
                 .AsNoTracking()
                 .Where(vote => vote.UserCheckId == userCheckId && vote.VoterId != ownerId && vote.CustomAnswer != null)
-                .OrderByDescending(vote => vote.CreatedAt)
+                .OrderByDescending(vote => vote.VoterRole == VoterRole.User)
+                .ThenByDescending(vote => vote.CreatedAt)
                 .ThenByDescending(vote => vote.Id)
                 .Select(vote => new CustomAnswerRow(
                     vote.Id,
@@ -407,7 +411,8 @@ namespace Yakku.Infrastructure.Persistence.Repositories
         }
 
         /// <summary>
-        /// Rows come newest first, so the first registered user's reason is the option's top reason. When the card is
+        /// Rows come registered users first, then guests, each group newest first, so the first registered user's
+        /// reason is the option's top reason. When the card is
         /// not revealed, only that top reason (or, when every reason is a guest's, the newest one) keeps its text;
         /// the others are hidden: their text is not sent at all.
         /// </summary>
@@ -464,7 +469,7 @@ namespace Yakku.Infrastructure.Persistence.Repositories
         }
 
         /// <summary>
-        /// Rows come newest first. When the card is not revealed, only one custom answer keeps its text and reason:
+        /// Rows come registered users first, then guests, each group newest first. When the card is not revealed, only one custom answer keeps its text and reason:
         /// the first registered user's answer that has a reason, else the first registered user's, else the newest.
         /// The others are hidden: neither the answer nor the reason is sent.
         /// </summary>

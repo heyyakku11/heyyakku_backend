@@ -44,7 +44,7 @@ namespace Yakku.Application.Reasons.DTOs
     /// <summary>The reasons for one option, plus how many were reported and blocked by an admin.</summary>
     public class ReasonListResponse
     {
-        /// <summary>The reasons still visible, newest first. A reported reason waiting for an admin is included, flagged.</summary>
+        /// <summary>The reasons still visible: registered users first, then guests, each group newest first. A reported reason waiting for an admin is included, flagged.</summary>
         public List<ReasonResponse> Items { get; set; } = [];
 
         /// <summary>How many of <see cref="Items"/> are hidden (<see cref="ReasonResponse.IsHidden"/>).</summary>

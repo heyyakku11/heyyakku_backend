@@ -48,6 +48,7 @@ limit is read live, so a change also applies to conversations that already exist
 
 - The *top reason* of an option is the newest visible reason from a registered user (guest reasons are skipped and a
   reason an admin blocked does not count). Each custom answer is its own option, so its reason is always its top.
+  The reason and custom-answer lists put registered users' entries first, then guests', each group newest first.
   Using the free ask back on one reason uses it for the whole card (blocking or closing does not refund it).
   Everyone has this perk, including plan holders on cards they did not unlock. A per-card advisory lock makes the
   check and the insert one step.

@@ -5,7 +5,7 @@ namespace Yakku.Application.Reasons.Interfaces
     public interface IReasonRepository
     {
         /// <summary>
-        /// The reasons for one option of a poll the user owns, newest first, with the number an admin blocked. Null
+        /// The reasons for one option of a poll the user owns, registered users' first and then guests', each group newest first, with the number an admin blocked. Null
         /// when the poll is not theirs or the option is not on it. Empty until the results are unlocked, like the
         /// counts. A reason reported but not yet decided is included, flagged; a blocked one is only counted.
         /// </summary>
@@ -23,7 +23,7 @@ namespace Yakku.Application.Reasons.Interfaces
             CancellationToken cancellationToken = default);
 
         /// <summary>
-        /// The custom answers written in on a poll the user owns, newest first, with their reasons. Null when the poll
+        /// The custom answers written in on a poll the user owns, registered users' first and then guests', each group newest first, with their reasons. Null when the poll
         /// is not theirs. Empty until the results are unlocked. The asker's own answer is never included.
         /// </summary>
         Task<CustomAnswerListResponse?> GetPollCustomAnswersAsync(
