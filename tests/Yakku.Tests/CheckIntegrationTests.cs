@@ -317,6 +317,38 @@ public class CheckIntegrationTests
         Assert.Equal(2, (await service.GetMineByIdAsync(made.Id, owner.Id)).CustomAnswerVotes);
     }
 
+    [SkippableFact]
+    public async Task Make_GivesTheCardA24HourWindow_ItCanBeClosed_AndReshared()
+    {
+        Skip.IfNot(_fixture.IsAvailable, _fixture.SkipReason);
+        await using var context = _fixture.CreateContext();
+        var (service, _) = NewServices(context);
+        var owner = await AddUserAsync(context);
+        var friend = await AddUserAsync(context);
+        var check = (await service.GetChecksAsync(owner.Id)).First();
+
+        var before = DateTime.UtcNow;
+        var made = await service.MakeAsync(owner.Id, Answer(check.Id));
+        var after = DateTime.UtcNow;
+
+        // A made weekly check closes by itself 24 hours after it is made.
+        Assert.NotNull(made.ExpiresAt);
+        Assert.InRange(made.ExpiresAt!.Value, before.AddHours(24), after.AddHours(24));
+        Assert.Null(made.ClosedAt);
+
+        // The owner can close it early; it stops taking answers.
+        var closed = await service.CloseMineAsync(made.Id, owner.Id);
+        Assert.NotNull(closed.ClosedAt);
+        await Assert.ThrowsAsync<AppException>(() =>
+            service.VoteAsync(made.ShareCode, friend.Id, new CastCheckVoteRequest { CheckOptionId = check.Options[0].Id }));
+
+        // Resharing opens it again with a new 24 hour window counted from the close time.
+        var reshared = await service.ReshareMineAsync(made.Id, owner.Id);
+        Assert.Null(reshared.ClosedAt);
+        Assert.Equal(closed.ClosedAt!.Value.AddHours(24), reshared.ExpiresAt!.Value, TimeSpan.FromSeconds(1));
+        await service.VoteAsync(made.ShareCode, friend.Id, new CastCheckVoteRequest { CheckOptionId = check.Options[0].Id });
+    }
+
     private static MakeCheckRequest Answer(Guid checkId) => new() { CheckId = checkId, CustomAnswer = "my answer" };
 
     private static (CheckService Service, AdminCheckService Admin) NewServices(YakkuDbContext context)

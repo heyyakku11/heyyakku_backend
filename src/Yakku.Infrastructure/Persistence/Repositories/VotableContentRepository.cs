@@ -207,7 +207,7 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                 .Where(userCheck => userCheck.Id == userCheckId)
                 .Select(userCheck => new { userCheck.ClosedAt, userCheck.ExpiresAt })
                 .FirstOrDefaultAsync(cancellationToken);
-            // Closed by the owner, or its time (24 hours for a card made from a fun card) has run out.
+            // Closed by the owner, or its time (24 hours for a made card) has run out.
             if (state is not null && (state.ClosedAt is not null || (state.ExpiresAt is not null && state.ExpiresAt <= DateTime.UtcNow)))
             {
                 throw new AppException(400, ApiErrorCodes.ValidationError, "This check is not accepting votes.");

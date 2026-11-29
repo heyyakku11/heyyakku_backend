@@ -16,14 +16,14 @@ namespace Yakku.Domain.Entities
         public DateTime? ClosedAt { get; private set; }
 
         /// <summary>
-        /// When the card stops taking answers on its own. A card made from a fun card gets
-        /// <see cref="FunCardLifetime"/> from the moment it is made, and from its close time when it is reshared.
-        /// A made weekly check has no expiry (null).
+        /// When the card stops taking answers on its own. Every made card (a weekly check or a fun card) gets
+        /// <see cref="MadeCardLifetime"/> from the moment it is made, and from its close time when it is reshared.
+        /// Only a card made before this rule existed can still have no expiry (null).
         /// </summary>
         public DateTime? ExpiresAt { get; private set; }
 
-        /// <summary>How long a fun card stays open after it is made, and after its close time when it is reshared.</summary>
-        public static readonly TimeSpan FunCardLifetime = TimeSpan.FromHours(24);
+        /// <summary>How long a made card stays open after it is made, and after its close time when it is reshared.</summary>
+        public static readonly TimeSpan MadeCardLifetime = TimeSpan.FromHours(24);
 
         /// <summary>True when the owner closed it or its time ran out.</summary>
         public bool IsClosed => IsClosedAt(DateTime.UtcNow);
@@ -53,8 +53,9 @@ namespace Yakku.Domain.Entities
 
         /// <summary>
         /// Opens a closed card again so it takes answers and can be shared once more. A card that has an expiry gets
-        /// a new one: <see cref="ClosedAt"/> plus <see cref="FunCardLifetime"/> (counted from now when it only ran out
-        /// of time and has no close time). A card with no expiry is simply reopened. <see cref="ClosedAt"/> is cleared.
+        /// a new one: <see cref="ClosedAt"/> plus <see cref="MadeCardLifetime"/> (counted from now when it only ran out
+        /// of time and has no close time). A card with no expiry (made before the 24 hour rule) is simply reopened.
+        /// <see cref="ClosedAt"/> is cleared.
         /// False when the card is not closed.
         /// </summary>
         public bool TryReshare(DateTime utcNow)
@@ -67,7 +68,7 @@ namespace Yakku.Domain.Entities
             if (ExpiresAt is not null)
             {
                 var closedAt = ClosedAt ?? utcNow;
-                ExpiresAt = closedAt + FunCardLifetime;
+                ExpiresAt = closedAt + MadeCardLifetime;
             }
 
             ClosedAt = null;

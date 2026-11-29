@@ -2,7 +2,7 @@ using Yakku.Domain.Entities;
 
 namespace Yakku.Tests;
 
-/// <summary>Cards made from a fun card live for 24 hours, can be closed, and can be reshared for 24 more.</summary>
+/// <summary>Made cards (weekly checks and fun cards) live for 24 hours, can be closed, and can be reshared for 24 more.</summary>
 public class UserCheckExpiryTests
 {
     private static readonly DateTime Now = new(2026, 11, 13, 10, 0, 0, DateTimeKind.Utc);
@@ -21,7 +21,18 @@ public class UserCheckExpiryTests
     }
 
     [Fact]
-    public void AMadeWeeklyCheck_HasNoExpiry_SoItStaysOpenUntilTheOwnerCloses()
+    public void AMadeWeeklyCheck_ClosesItselfAfter24Hours_LikeAFunCard()
+    {
+        // CheckService gives every made card now + MadeCardLifetime, whatever kind of check it came from.
+        var card = FunCard(Now + UserCheck.MadeCardLifetime);
+
+        Assert.Equal(Now.AddHours(24), card.ExpiresAt);
+        Assert.False(card.IsClosedAt(Now.AddHours(23)));
+        Assert.True(card.IsClosedAt(Now.AddHours(24)));
+    }
+
+    [Fact]
+    public void ACardMadeBeforeThe24HourRule_HasNoExpiry_SoItStaysOpenUntilTheOwnerCloses()
     {
         var card = FunCard(null);
 
@@ -81,7 +92,7 @@ public class UserCheckExpiryTests
     }
 
     [Fact]
-    public void ResharingAClosedWeeklyCheck_JustReopensIt_WithoutAddingAnExpiry()
+    public void ResharingAClosedCardThatHasNoExpiry_JustReopensIt_WithoutAddingAnExpiry()
     {
         var card = FunCard(null);
         card.TryClose();
@@ -96,6 +107,6 @@ public class UserCheckExpiryTests
     [Fact]
     public void TheLifetime_IsExactly24Hours()
     {
-        Assert.Equal(TimeSpan.FromHours(24), UserCheck.FunCardLifetime);
+        Assert.Equal(TimeSpan.FromHours(24), UserCheck.MadeCardLifetime);
     }
 }

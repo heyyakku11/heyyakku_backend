@@ -148,8 +148,8 @@ namespace Yakku.Application.Checks.Services
 
             for (var attempt = 0; attempt < ShareCodeAttempts; attempt++)
             {
-                // A card made from a fun card stays open for 24 hours; a made weekly check has no expiry.
-                var expiresAt = check.IsFun ? DateTime.UtcNow + UserCheck.FunCardLifetime : (DateTime?)null;
+                // Every made card (weekly check or fun card) stays open for 24 hours, unless its owner closes it sooner.
+                var expiresAt = DateTime.UtcNow + UserCheck.MadeCardLifetime;
                 var userCheck = UserCheck.Create(userId, check.Id, ShareCodeGenerator.New(), expiresAt);
 
                 // The maker's own answer is saved together with the check, so a check is never used without one.
