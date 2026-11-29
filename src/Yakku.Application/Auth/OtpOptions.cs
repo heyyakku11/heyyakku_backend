@@ -16,6 +16,6 @@ namespace Yakku.Application.Auth
 
         /// <summary>Per phone number: at most this many OTP SMS inside <see cref="SendWindow"/>.</summary>
         public const int MaxSendsPerWindow = 5;
-        public static readonly TimeSpan SendWindow = TimeSpan.FromHours(1);
+        public static readonly TimeSpan SendWindow = TimeSpan.FromMinutes(10);
     }
 }

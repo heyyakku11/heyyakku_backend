@@ -93,7 +93,7 @@ OTPs are delivered by SMS through the [MSG91 Flow API](https://control.msg91.com
 2. The backend generates a 6-digit OTP (`RandomNumberGenerator`) and, in **one atomic Redis step** (Lua), checks the resend cooldown and the per-number send limit and stores the challenge at `auth:otp:{phone}` with the OTP validity as its TTL. Only a SHA-256 hash of the OTP is stored.
 3. It then calls MSG91 (`Msg91SmsService`). The request succeeds only if MSG91 answers 2xx **and** `"type":"success"`. If MSG91 does not accept it, the stored OTP is invalidated (compare-and-delete by challenge id, so a newer OTP is never removed), the send allowance is given back, and the client gets `503 SERVICE_UNAVAILABLE` with no provider details.
 4. `POST /api/v1/auth/verify` with `{ "phoneNumber": "...", "otp": "483921" }`. Compare, attempt counting and consumption are one atomic Redis step: a correct OTP works exactly once, and parallel guesses all count. Success on registration inserts `users` (which holds the anonymous name) + `user_permissions`; success on login updates `LastLoginAt`. Response includes access and refresh tokens.
-5. Limits: 60 s resend cooldown (`OTP_RESEND_COOLDOWN`), 5 OTPs per number per hour (`RATE_LIMITED`, 429), 5 wrong guesses per OTP (`OTP_ATTEMPTS_EXCEEDED`), and per-client-address rate limits on both endpoints (429).
+5. Limits: 60 s resend cooldown (`OTP_RESEND_COOLDOWN`), 5 OTPs per number per 10 minutes (`RATE_LIMITED`, 429), 5 wrong guesses per OTP (`OTP_ATTEMPTS_EXCEEDED`), and per-client-address rate limits on both endpoints (429).
 
 If the code is never verified, the Redis key expires. No unverified user is left in Postgres. The API never returns the OTP, and the OTP, the MSG91 AuthKey and full phone numbers are never logged.
 
@@ -124,14 +124,14 @@ For app-store reviewers (for example Google Play) who cannot receive an SMS, one
 | `Otp__ReviewAccount__PhoneNumber` | The review number: `+91` followed by ten digits (an Indian mobile). |
 | `Otp__ReviewAccount__Code` | The fixed OTP. Exactly 6 digits (the verify endpoint only accepts 6). A secret: pick a non-obvious value. |
 
-When enabled, `POST /api/v1/auth/send` for that number stores the fixed code and **sends no SMS**; `POST /api/v1/auth/verify` with the fixed code then registers (first time) or logs in, exactly like a normal sign-in. Every other number is unaffected. The normal limits still apply to the review number (60 s resend cooldown, 5 OTPs per hour, 5 wrong guesses per OTP), and an OTP must still be requested first. The app refuses to start if the account is enabled with a bad phone number or a code that is not 6 digits. The code is never logged. Set the variables only in the environments the reviewers use, and turn the account off (or rotate the code) after the review.
+When enabled, `POST /api/v1/auth/send` for that number stores the fixed code and **sends no SMS**; `POST /api/v1/auth/verify` with the fixed code then registers (first time) or logs in, exactly like a normal sign-in. Every other number is unaffected. The normal limits still apply to the review number (60 s resend cooldown, 5 OTPs per 10 minutes, 5 wrong guesses per OTP), and an OTP must still be requested first. The app refuses to start if the account is enabled with a bad phone number or a code that is not 6 digits. The code is never logged. Set the variables only in the environments the reviewers use, and turn the account off (or rotate the code) after the review.
 
 ### Auth error codes
 
 | Code | When |
 |---|---|
 | `OTP_RESEND_COOLDOWN` | New OTP requested within 60 seconds |
-| `RATE_LIMITED` | Too many OTPs for this number in an hour, or too many requests from this client |
+| `RATE_LIMITED` | Too many OTPs for this number in 10 minutes, or too many requests from this client |
 | `SERVICE_UNAVAILABLE` | The SMS could not be delivered (OTP is invalidated; try again) |
 | `OTP_NOT_FOUND` | No challenge, expired, or already used |
 | `OTP_INVALID` | Wrong code |

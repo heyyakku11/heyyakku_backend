@@ -142,7 +142,7 @@ namespace Yakku.Application.Auth.Services
             CancellationToken cancellationToken)
         {
             // The review (test) account signs in with a fixed code and is never sent an SMS. It still goes through
-            // the same challenge store, so the resend cooldown, hourly send limit and wrong-guess limit all apply.
+            // the same challenge store, so the resend cooldown, send limit and wrong-guess limit all apply.
             var isReviewAccount = _reviewAccount.IsReviewAccount(phoneNumber);
             var otp = isReviewAccount ? _reviewAccount.Code : _otpGenerator.Generate();
             // When SMS is off, store plaintext so the code can be read from Redis (local/tests without MSG91).
