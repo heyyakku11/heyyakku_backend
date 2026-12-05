@@ -20,8 +20,8 @@ namespace Yakku.Domain.Entities
         public UserPlan UserPlan { get; private set; } = null!;
 
         /// <summary>
-        /// When the user's one free ask back was spent: used to start a conversation, or marked consumed by buying
-        /// a plan or a card unlock. Null while it is still available. It is never refunded.
+        /// When the user's one free ask back was spent by starting a free-ask conversation. Buying a plan or a card
+        /// unlock does not spend it. Null while it is still available. It is never refunded.
         /// </summary>
         public DateTime? FreeAskConsumedAt { get; private set; }
 

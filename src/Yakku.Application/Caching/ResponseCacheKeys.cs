@@ -47,6 +47,17 @@ namespace Yakku.Application.Caching
 
         public static string FunTypeAnon(Guid typeId) => Prefix + $"fun:type:{typeId:N}:anon";
 
+        /// <summary>
+        /// Keys to drop when an admin adds/changes a fun card type (theme). Shared catalog + anon
+        /// list/types; per-user fun keys refresh within their own TTLs.
+        /// </summary>
+        public static IReadOnlyList<string> AfterFunThemeChange() =>
+        [
+            FunCatalog,
+            FunListAnon,
+            FunTypesAnon
+        ];
+
         public static string ShareViewer(string shareCode, string viewerKey) =>
             Prefix + $"share:{shareCode}:v:{viewerKey}";
 

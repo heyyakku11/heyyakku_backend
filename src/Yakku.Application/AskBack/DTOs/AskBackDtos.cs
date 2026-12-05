@@ -89,6 +89,12 @@ namespace Yakku.Application.AskBack.DTOs
         /// <summary>me (the caller's turn), them (waiting for the other person) or done (every question was answered).</summary>
         public string Turn { get; set; } = "them";
 
+        /// <summary>
+        /// True when the asker is on Yakku Love: there are no turns, either person can send any number of messages in a
+        /// row (the asker still writes first). False on the free and Lite plans, which follow the one-by-one rule.
+        /// </summary>
+        public bool FreeFlow { get; set; }
+
         /// <summary>Messages the caller can still send; null when there is no limit.</summary>
         public int? MessagesLeft { get; set; }
 
@@ -149,6 +155,9 @@ namespace Yakku.Application.AskBack.DTOs
 
         /// <summary>me, them or done, as the caller sees it.</summary>
         public string Turn { get; set; } = "them";
+
+        /// <summary>True when the asker is on Yakku Love and the conversation has no turns.</summary>
+        public bool FreeFlow { get; set; }
 
         /// <summary>Active, not paused and the caller's turn.</summary>
         public bool CanSend { get; set; }

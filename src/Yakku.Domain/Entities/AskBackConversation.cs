@@ -157,12 +157,22 @@ namespace Yakku.Domain.Entities
         /// send <paramref name="limit"/> questions in all (null means no limit), so the voter answers at most that many
         /// times. When every allowed question was answered the conversation is finished.
         /// </summary>
-        public AskBackTurn TurnFor(Guid userId, int? limit)
+        /// <remarks>
+        /// With <paramref name="enforceTurns"/> false (the asker is on Yakku Love) there are no turns: both people may
+        /// send at any time. The only order left is that the asker writes first, so the voter is told to wait
+        /// (<see cref="AskBackTurn.Them"/>) until the asker's first message exists.
+        /// </remarks>
+        public AskBackTurn TurnFor(Guid userId, int? limit, bool enforceTurns = true)
         {
             var isAsker = CreatorUserId == userId;
-            if (IsFinished(limit))
+            if (IsFinished(limit, enforceTurns))
             {
                 return AskBackTurn.Done;
+            }
+
+            if (!enforceTurns)
+            {
+                return isAsker || AskerMessageCount > 0 ? AskBackTurn.Me : AskBackTurn.Them;
             }
 
             var askerWaiting = AskerMessageCount > VoterMessageCount;
@@ -187,17 +197,25 @@ namespace Yakku.Domain.Entities
         /// Counts a message from <paramref name="userId"/> if the turn rule allows it, and records the activity.
         /// Anything but <see cref="AskBackSendResult.Ok"/> leaves the conversation unchanged.
         /// </summary>
-        public AskBackSendResult TryRecordMessage(Guid userId, int? limit, DateTime utcNow)
+        public AskBackSendResult TryRecordMessage(Guid userId, int? limit, DateTime utcNow, bool enforceTurns = true)
         {
-            if (IsFinished(limit))
+            if (IsFinished(limit, enforceTurns))
             {
                 return AskBackSendResult.LimitReached;
             }
 
             var isAsker = CreatorUserId == userId;
-            var askerWaiting = AskerMessageCount > VoterMessageCount;
-            if (isAsker == askerWaiting)
+            if (enforceTurns)
             {
+                var askerWaiting = AskerMessageCount > VoterMessageCount;
+                if (isAsker == askerWaiting)
+                {
+                    return AskBackSendResult.NotYourTurn;
+                }
+            }
+            else if (!isAsker && AskerMessageCount == 0)
+            {
+                // No turns, but the asker still writes first.
                 return AskBackSendResult.NotYourTurn;
             }
 
@@ -227,12 +245,13 @@ namespace Yakku.Domain.Entities
             return AskBackSendResult.Ok;
         }
 
-        private bool IsFinished(int? limit)
+        private bool IsFinished(int? limit, bool enforceTurns = true)
         {
+            // Without turns nobody waits for a reply, so only the asker's budget decides.
             return limit is { } max
                    && EffectiveAskerSent >= max
                    && TopUpCreditsLeft == 0
-                   && VoterMessageCount >= AskerMessageCount;
+                   && (!enforceTurns || VoterMessageCount >= AskerMessageCount);
         }
 
         /// <summary>

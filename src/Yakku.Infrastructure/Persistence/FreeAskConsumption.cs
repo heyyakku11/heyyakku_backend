@@ -4,9 +4,8 @@ namespace Yakku.Infrastructure.Persistence;
 
 /// <summary>
 /// Spends a user's one free ask back. A single conditional update (<c>free_ask_consumed_at IS NULL</c>) decides who
-/// spends it, so two requests at once cannot both win, and the first time stays on record. The ask path calls it when
-/// it starts a free-ask conversation; every path that sells a plan or a card unlock calls it too, because buying
-/// anything counts as having used the free ask.
+/// spends it, so two requests at once cannot both win, and the first time stays on record. Only the ask path calls
+/// it, when it starts a free-ask conversation. Buying a plan or a card unlock never spends the free ask.
 /// </summary>
 internal static class FreeAskConsumption
 {

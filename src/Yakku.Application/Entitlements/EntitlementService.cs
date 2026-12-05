@@ -290,9 +290,6 @@ namespace Yakku.Application.Entitlements
                 await _repository.SaveAsync(cancellationToken);
             }
 
-            // Buying a card unlock counts as using the user's one free ask back.
-            await _repository.ConsumeFreeAskAsync(userId, _time.GetUtcNow().UtcDateTime, cancellationToken);
-
             return new GrantCardUnlockResponse
             {
                 UserId = userId,

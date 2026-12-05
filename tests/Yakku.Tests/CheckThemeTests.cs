@@ -3,6 +3,7 @@ using Yakku.Domain.Enums;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Yakku.API.Controllers;
+using Yakku.Application.Caching;
 using Yakku.Application.Checks;
 using Yakku.Application.Checks.DTOs;
 using Yakku.Application.Checks.Services;
@@ -54,8 +55,46 @@ public class CheckThemeUnitTests
         }
     }
 
-    private static CheckThemeService NewService(FakeThemeRepository? repo = null) =>
-        new(repo ?? new FakeThemeRepository(), new CreateCheckThemeValidator());
+    private static CheckThemeService NewService(
+        FakeThemeRepository? repo = null,
+        IResponseCache? cache = null) =>
+        new(repo ?? new FakeThemeRepository(), new CreateCheckThemeValidator(), cache);
+
+    private sealed class RecordingCache : IResponseCache
+    {
+        public HashSet<string> Removed { get; } = new(StringComparer.Ordinal);
+
+        public Task<T> GetOrSetAsync<T>(
+            string key,
+            TimeSpan ttl,
+            Func<CancellationToken, Task<T>> factory,
+            CancellationToken cancellationToken = default) =>
+            factory(cancellationToken);
+
+        public Task<T> GetOrSetAsync<T>(
+            string key,
+            TimeSpan softTtl,
+            TimeSpan hardTtl,
+            Func<CancellationToken, Task<T>> factory,
+            CancellationToken cancellationToken = default) =>
+            factory(cancellationToken);
+
+        public Task RemoveAsync(string key, CancellationToken cancellationToken = default)
+        {
+            Removed.Add(key);
+            return Task.CompletedTask;
+        }
+
+        public Task RemoveManyAsync(IEnumerable<string> keys, CancellationToken cancellationToken = default)
+        {
+            foreach (var key in keys)
+            {
+                Removed.Add(key);
+            }
+
+            return Task.CompletedTask;
+        }
+    }
 
     [Fact]
     public async Task Create_StoresOnlyTheFourAdminFields_AndListReturnsThem()
@@ -69,6 +108,26 @@ public class CheckThemeUnitTests
         Assert.Equal("Vibe Check", listed.Name);
         Assert.Equal("#ECE3FF", listed.BackgroundColor);
         Assert.Equal("#4A3A8C", listed.LabelColor);
+    }
+
+    [Fact]
+    public async Task Create_InvalidatesCheckThemesRedisCache()
+    {
+        var cache = new RecordingCache();
+        var service = NewService(cache: cache);
+
+        await service.CreateAsync(ThemeSamples.Request("Fresh Type"));
+
+        Assert.Contains(ResponseCacheKeys.CheckThemesAll, cache.Removed);
+    }
+
+    [Fact]
+    public void AfterFunThemeChange_IncludesCatalogAndAnonLists()
+    {
+        var keys = ResponseCacheKeys.AfterFunThemeChange();
+        Assert.Contains(ResponseCacheKeys.FunCatalog, keys);
+        Assert.Contains(ResponseCacheKeys.FunListAnon, keys);
+        Assert.Contains(ResponseCacheKeys.FunTypesAnon, keys);
     }
 
     [Fact]

@@ -1,11 +1,11 @@
 using System.Security.Cryptography;
-using System.Text;
 
 namespace Yakku.API.Middleware
 {
     /// <summary>
     /// Adds Cache-Control / ETag for safe GET API responses. Honors If-None-Match → 304.
-    /// Never applied to non-GET, /hubs, /api/v1/admin, or auth/payment write surfaces.
+    /// Never applied to non-GET, /hubs, /api/v1/admin, /api/v1/yakku (admin dashboard), or
+    /// auth/payment write surfaces — those get Cache-Control: no-store.
     /// </summary>
     internal sealed class HttpGetCacheHeadersMiddleware
     {
@@ -19,11 +19,21 @@ namespace Yakku.API.Middleware
         public async Task InvokeAsync(HttpContext context)
         {
             if (!HttpMethods.IsGet(context.Request.Method)
-                || context.Request.Path.StartsWithSegments("/hubs")
-                || context.Request.Path.StartsWithSegments("/api/v1/admin")
-                || IsNoStorePath(context.Request.Path))
+                || context.Request.Path.StartsWithSegments("/hubs"))
             {
                 await _next(context);
+                return;
+            }
+
+            if (IsAdminOrNoStorePath(context.Request.Path))
+            {
+                await _next(context);
+                if (context.Response.StatusCode is >= 200 and < 300
+                    && !context.Response.HasStarted)
+                {
+                    context.Response.Headers.CacheControl = "no-store";
+                }
+
                 return;
             }
 
@@ -96,8 +106,14 @@ namespace Yakku.API.Middleware
             || path.Equals("/api/v1/checks", StringComparison.OrdinalIgnoreCase)
             || path.Contains("/fun-cards", StringComparison.OrdinalIgnoreCase);
 
-        private static bool IsNoStorePath(PathString path)
+        private static bool IsAdminOrNoStorePath(PathString path)
         {
+            if (path.StartsWithSegments("/api/v1/admin")
+                || path.StartsWithSegments("/api/v1/yakku"))
+            {
+                return true;
+            }
+
             var value = path.Value ?? string.Empty;
             return value.Contains("/auth/", StringComparison.OrdinalIgnoreCase)
                 || value.Contains("/payments/", StringComparison.OrdinalIgnoreCase)

@@ -107,7 +107,7 @@ Paid plan periods live in `user_plan_entitlements` (one `ACTIVE` per user). `use
 | Lite tickets | Counted per `card_unlocks.user_plan_entitlement_id` (atomic advisory lock); max 3 for Lite |
 | Fresh Lite | A new entitlement does not inherit prior period ticket spend |
 | `this_card` | Permanent `PURCHASE` unlock; survives plan expiry; Ask Back access stays unpaused |
-| Free ask back | Per user (`users.free_ask_consumed_at`). Fulfilling a plan or `this_card` payment (and admin plan activation or card unlock grants) consumes it; a top-up does not. The first consume time is kept |
+| Free ask back | Per user (`users.free_ask_consumed_at`). No purchase consumes it (plan, `this_card`, top-up, or admin plan activation / card unlock grants). Only starting a free-ask conversation does, and the first consume time is kept |
 | Free fallback | Expired plan unlocks pause; purchase unlocks and free top-reason ask-back keep working |
 | Feature auth | Existing Ask Back access / unlock APIs evaluate the rules above (no parallel card-access route) |
 

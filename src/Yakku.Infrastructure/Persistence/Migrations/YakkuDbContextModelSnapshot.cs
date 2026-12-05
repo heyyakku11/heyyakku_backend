@@ -463,7 +463,7 @@ namespace Yakku.Infrastructure.Persistence.Migrations
 
                     b.ToTable("ask_back_messages", null, t =>
                         {
-                            t.HasCheckConstraint("CK_ask_back_messages_content_length", "char_length(\"content\") BETWEEN 1 AND 2000");
+                            t.HasCheckConstraint("CK_ask_back_messages_content_length", "char_length(\"content\") BETWEEN 1 AND 500");
                         });
                 });
 
@@ -882,6 +882,74 @@ namespace Yakku.Infrastructure.Persistence.Migrations
                             IsActive = true,
                             Name = "Friendship",
                             SortOrder = 5
+                        });
+                });
+
+            modelBuilder.Entity("Yakku.Domain.Entities.CardShare", b =>
+                {
+                    b.Property<string>("ShareCode")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("share_code");
+
+                    b.Property<Guid>("CardId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("card_id");
+
+                    b.Property<string>("CardType")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("card_type");
+
+                    b.Property<int>("Facebook")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("facebook");
+
+                    b.Property<int>("Instagram")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("instagram");
+
+                    b.Property<int>("Snapchat")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("snapchat");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.Property<int>("Whatsapp")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("whatsapp");
+
+                    b.HasKey("ShareCode");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("IX_card_shares_user_id");
+
+                    b.HasIndex("CardType", "CardId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_card_shares_card_type_card_id");
+
+                    b.ToTable("card_shares", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_card_shares_card_type", "\"card_type\" IN ('POLL', 'CHECK', 'PERSONALITY')");
+
+                            t.HasCheckConstraint("CK_card_shares_counts", "\"instagram\" >= 0 AND \"whatsapp\" >= 0 AND \"facebook\" >= 0 AND \"snapchat\" >= 0");
                         });
                 });
 
@@ -4199,6 +4267,21 @@ namespace Yakku.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.Navigation("Conversation");
+                });
+
+            modelBuilder.Entity("Yakku.Domain.Entities.CardShare", b =>
+                {
+                    b.HasOne("Yakku.Domain.Entities.ShareCode", null)
+                        .WithOne()
+                        .HasForeignKey("Yakku.Domain.Entities.CardShare", "ShareCode")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Yakku.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Yakku.Domain.Entities.CardTag", b =>

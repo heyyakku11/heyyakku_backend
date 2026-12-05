@@ -370,20 +370,20 @@ public sealed class AskBackIntegrationTests
     }
 
     [SkippableFact]
-    public async Task MessageLength_IsLimitedTo2000Characters()
+    public async Task MessageLength_IsLimitedTo500Characters()
     {
         Skip.IfNot(_fixture.IsAvailable, _fixture.SkipReason);
         await using var context = _fixture.CreateContext();
         var (scene, conversationId) = await StartedAsync(context);
         var service = ServiceFor(context);
 
-        var ok = await service.SendMessageAsync(scene.Asker.Id, conversationId, Send(new string('a', 2000)));
+        var ok = await service.SendMessageAsync(scene.Asker.Id, conversationId, Send(new string('a', 500)));
         await Assert.ThrowsAsync<ValidationException>(() => service
-            .SendMessageAsync(scene.Asker.Id, conversationId, Send(new string('a', 2001))));
+            .SendMessageAsync(scene.Asker.Id, conversationId, Send(new string('a', 501))));
         await Assert.ThrowsAsync<ValidationException>(() => service
             .SendMessageAsync(scene.Asker.Id, conversationId, new SendAskBackMessageRequest { Content = "x" }));
 
-        Assert.Equal(2000, ok.Content.Length);
+        Assert.Equal(500, ok.Content.Length);
         Assert.Equal(1, await context.AskBackMessages.CountAsync(m => m.ConversationId == conversationId));
     }
 
@@ -666,9 +666,10 @@ public sealed class AskBackIntegrationTests
         var reopened = await service.ReopenAsync(scene.Asker.Id, conversationId);
         Assert.Equal("active", reopened.Status);
 
-        // The asker already asked, so it is the voter's turn now.
-        Assert.Equal("them", reopened.Turn);
-        Assert.False(reopened.CanSend);
+        // The asker is on Yakku Love: there are no turns, so both can write right away.
+        Assert.Equal("me", reopened.Turn);
+        Assert.True(reopened.FreeFlow);
+        Assert.True(reopened.CanSend);
         await service.SendMessageAsync(scene.Voter.Id, conversationId, Send("back again"));
     }
 
@@ -849,7 +850,7 @@ public sealed class AskBackIntegrationTests
         await using (var longContent = _fixture.CreateContext())
         {
             longContent.AskBackMessages.Add(AskBackMessage.Create(
-                conversationId, scene.Asker.Id, Guid.NewGuid(), new string('z', 2001), DateTime.UtcNow));
+                conversationId, scene.Asker.Id, Guid.NewGuid(), new string('z', 501), DateTime.UtcNow));
             await Assert.ThrowsAnyAsync<DbUpdateException>(() => longContent.SaveChangesAsync());
         }
 

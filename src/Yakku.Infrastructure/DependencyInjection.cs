@@ -133,6 +133,7 @@ namespace Yakku.Infrastructure
             services.AddHostedService<GuestCleanupWorker>();
             services.AddHostedService<SessionCleanupWorker>();
             services.AddScoped<Yakku.Application.SavedCards.Interfaces.ISavedCardRepository, SavedCardRepository>();
+            services.AddScoped<Yakku.Application.CardShares.Interfaces.ICardShareRepository, CardShareRepository>();
             services.AddScoped<IUserRepository, UserRepository>();
             services.AddScoped<Yakku.Application.Auth.Interfaces.ILoginSnapshotReader, LoginSnapshotReader>();
             services.AddScoped<IAccountDeletionRepository, AccountDeletionRepository>();

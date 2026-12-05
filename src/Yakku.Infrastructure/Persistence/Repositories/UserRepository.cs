@@ -54,6 +54,9 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             // The card's share code is registered with the account, in the same save, so codes stay unique across
             // polls, checks and cards.
             await _context.ShareCodes.AddAsync(ShareCode.ForPersonalityCard(user.PersonalityCard), cancellationToken);
+
+            // The personality card is created with the account, so its share counters are too.
+            await _context.CardShares.AddAsync(CardShare.ForPersonalityCard(user.PersonalityCard), cancellationToken);
         }
 
         public void ClearTracking() => _context.ChangeTracker.Clear();

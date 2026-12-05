@@ -130,7 +130,7 @@ namespace Yakku.Infrastructure.Persistence.Configurations
             {
                 table.HasCheckConstraint(
                     "CK_ask_back_messages_content_length",
-                    "char_length(\"content\") BETWEEN 1 AND 2000");
+                    "char_length(\"content\") BETWEEN 1 AND 500");
             });
             builder.HasKey(x => x.Id);
 
