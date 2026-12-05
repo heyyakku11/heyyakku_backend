@@ -262,12 +262,14 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             // stored earns nothing and a stored one cannot lose its credit. A failed attempt rolls back and the
             // caller retries with a fresh transaction.
             var registry = ShareCode.ForCheck(userCheck);
+            var shares = CardShare.ForCheck(userCheck);
             await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
             try
             {
                 await _context.UserChecks.AddAsync(userCheck, cancellationToken);
                 await _context.UserCheckVotes.AddAsync(ownerAnswer, cancellationToken);
                 await _context.ShareCodes.AddAsync(registry, cancellationToken);
+                await _context.CardShares.AddAsync(shares, cancellationToken);
                 await _context.SaveChangesAsync(cancellationToken);
                 if (afterAdded is not null)
                 {
@@ -280,7 +282,7 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             catch (DbUpdateException exception) when (IsUniqueViolation(exception, OneUsePerUserConstraint))
             {
                 await transaction.RollbackAsync(CancellationToken.None);
-                Detach(userCheck, ownerAnswer, registry);
+                Detach(userCheck, ownerAnswer, registry, shares);
                 throw CheckExceptions.AlreadyUsed();
             }
             catch (DbUpdateException exception) when (
@@ -288,19 +290,20 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                 || IsUniqueViolation(exception, ShareCodeRegistryConstraint))
             {
                 await transaction.RollbackAsync(CancellationToken.None);
-                Detach(userCheck, ownerAnswer, registry);
+                Detach(userCheck, ownerAnswer, registry, shares);
                 return false;
             }
             catch
             {
                 await transaction.RollbackAsync(CancellationToken.None);
-                Detach(userCheck, ownerAnswer, registry);
+                Detach(userCheck, ownerAnswer, registry, shares);
                 throw;
             }
         }
 
-        private void Detach(UserCheck userCheck, UserCheckVote vote, ShareCode registry)
+        private void Detach(UserCheck userCheck, UserCheckVote vote, ShareCode registry, CardShare shares)
         {
+            _context.Entry(shares).State = EntityState.Detached;
             _context.Entry(registry).State = EntityState.Detached;
             _context.Entry(vote).State = EntityState.Detached;
             _context.Entry(userCheck).State = EntityState.Detached;

@@ -43,6 +43,7 @@ namespace Yakku.Application
             services.AddScoped<IMediaUploadSessionService, MediaUploadSessionService>();
             services.AddScoped<IMediaUploadCleanupService, MediaUploadCleanupService>();
             services.AddScoped<Yakku.Application.SavedCards.Interfaces.ISavedCardService, Yakku.Application.SavedCards.Services.SavedCardService>();
+            services.AddScoped<Yakku.Application.CardShares.Interfaces.ICardShareService, Yakku.Application.CardShares.Services.CardShareService>();
             services.AddScoped<IAuthService, AuthService>();
             services.AddScoped<ISessionService, SessionService>();
             services.AddScoped<IWebSessionService, SessionService>();

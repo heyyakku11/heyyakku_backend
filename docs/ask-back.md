@@ -19,6 +19,14 @@ All endpoints need a Bearer JWT with a live session. Responses use the usual `Ap
 - **Turns.** The asker sends first, the voter replies once, then it is the asker's turn again. Only the **asker** has a
   question budget from the plan (below); the voter has no `messagesLeft` and simply replies on their turn. When every
   allowed asker question has been answered the chat is done.
+- **No turns on Yakku Love.** This one-by-one rule is a plan feature: it applies to the free plan, Lite, single-card
+  unlocks and free asks, and **not** when the asker's active plan is `yakku_love`. Then both people may send any
+  number of messages in a row (`turn` is `me` for both, `freeFlow` is `true`, `messagesLeft` is `null`). The asker still
+  writes first: until the asker's first message exists the voter gets `ASK_BACK_NOT_YOUR_TURN`, so the voter always
+  hears about the conversation through the first-message inbox row and push. The plan is the asker's *effective* plan,
+  read live: when Love ends it counts as free and the rule applies again to the counts as they are (a plan-unlocked
+  chat is paused as before).
+- **Message length.** A message is 1 to 500 characters (after trimming), for every plan.
 - **Raising the limit.** The asker's message limit is read live. When it increases (for example free ask → Lite unlock),
   prior asker sends under the old entitlement are grandfathered (`asker_quota_offset`), so the asker gets a **full new**
   budget (Lite’s 3 questions, not 3 minus the free ask already used).
@@ -55,9 +63,10 @@ limit is read live, so a change also applies to conversations that already exist
   blocking or closing the chat does not refund it. The spend is a conditional update in the same transaction as the
   conversation insert, so concurrent starts on different cards spend it once and a lost race on the same vote undoes
   it. If the card later gets unlocked (Lite, Love, single-card), that chat continues under the unlock's limit.
-- **Buying consumes it.** Activating a paid plan (`yakku_lite`, `yakku_love`) or buying a single card (`this_card`)
-  marks the free ask consumed (the first time is kept). A top-up does not. Existing users at migration time keep it
-  unless they already had a plan entitlement, a card unlock or a conversation as the asker.
+- **Only starting a free-ask conversation consumes it.** Buying a plan (`yakku_lite`, `yakku_love`), a single card
+  (`this_card`) or a top-up, and admin plan or card-unlock grants, never spend it: a user who has not used it keeps
+  it available after any purchase. Accounts the earlier migration already marked consumed (because they had bought
+  something) stay consumed.
 - The profile shows it as `account.freeAsk` (`available`, `consumedAt`), and `/access` returns `freeAskAvailable`.
 - Buying the same plan again while it is active restarts the period from that moment and resets the tickets
   (tickets are the unlocks with source `PLAN` created at or after `PlanActivatedAt`, counted under a per-owner lock).
@@ -149,6 +158,7 @@ the winner's conversation.
   "closedAt": null,
   "unreadCount": 0,
   "turn": "me",                    // me | them | done
+  "freeFlow": false,               // true when the asker is on Yakku Love: no turns (also on list items)
   "messagesLeft": 1,               // asker questions left; null for voter or when unlimited
   "isPaused": false,               // read-only because the asker's plan expired
   "canSend": true,                 // active, not paused and my turn
@@ -194,7 +204,7 @@ The cursor is an opaque `(created_at, id)` position, so paging has no gaps or du
 ### POST /{id}/messages
 
 ```json
-{ "clientMessageId": "uuid", "content": "1 to 2000 characters" }
+{ "clientMessageId": "uuid", "content": "1 to 500 characters" }
 ```
 
 `201` with the message. The id and time are server-generated; content is trimmed. Sending the same
@@ -204,7 +214,7 @@ a participant. `409` codes:
 | Code | When |
 | --- | --- |
 | `ASK_BACK_NOT_ACTIVE` | Closed, blocked or the other account is gone. |
-| `ASK_BACK_NOT_YOUR_TURN` | The other person has to write first (or a concurrent send won). |
+| `ASK_BACK_NOT_YOUR_TURN` | The other person has to write first (or a concurrent send won). With the asker on Yakku Love it only means the voter wrote before the asker's first message; two sends at the same moment are both stored (the server retries the loser). |
 | `ASK_BACK_LIMIT_REACHED` | Every allowed question is answered. |
 
 `403 ASK_BACK_PLAN_EXPIRED` when the plan that unlocked the card has expired. The turn counters on the conversation
@@ -361,7 +371,7 @@ Retries use the shared backoff (4 attempts), then `FAILED`.
 Migration `AddAskBack` adds `ask_back_conversations`, `ask_back_participants`, `ask_back_messages`,
 `ask_back_outbox` and `ask_back_reports`. Constraints that matter: unique `vote_id`; unique
 `(conversation_id, user_id)`; unique `(conversation_id, sender_user_id, client_message_id)`; message length check
-1..2000; status check; distinct participants check; blocked-by consistency check.
+1..500 (added `NOT VALID` by migration `AskBackMessageLength500`, so older messages of up to 2000 characters stay; the column is still `varchar(2000)`); status check; distinct participants check; blocked-by consistency check.
 
 Migration `AskBackPlansUnlocksAndTurns`:
 

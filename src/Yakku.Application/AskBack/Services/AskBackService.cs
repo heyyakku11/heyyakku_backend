@@ -266,7 +266,7 @@ namespace Yakku.Application.AskBack.Services
                 cancellationToken);
             var byId = conversations.ToDictionary(conversation => conversation.Id);
             var freeLimit = await _entitlements.GetFreeMessageLimitAsync(cancellationToken);
-            var accessByConversation = new Dictionary<Guid, (int? MessageLimit, bool Paused, bool Unlocked)>();
+            var accessByConversation = new Dictionary<Guid, (int? MessageLimit, bool Paused, bool Unlocked, bool EnforceTurns)>();
 
             foreach (var group in conversations.GroupBy(c => c.CreatorUserId))
             {
@@ -274,7 +274,7 @@ namespace Yakku.Application.AskBack.Services
                 {
                     foreach (var conversation in group)
                     {
-                        accessByConversation[conversation.Id] = (freeLimit, false, false);
+                        accessByConversation[conversation.Id] = (freeLimit, false, false, true);
                     }
 
                     continue;
@@ -290,8 +290,9 @@ namespace Yakku.Application.AskBack.Services
                     // A card with no row here is treated as locked: the asker gets the free limit.
                     var access = batch.GetValueOrDefault((conversation.ContentType, conversation.ContentId));
                     accessByConversation[conversation.Id] = access is null
-                        ? (LimitFor(conversation, freeLimit, false), false, false)
-                        : (LimitFor(conversation, access.MessageLimit, access.Unlocked), access.Paused, access.Unlocked);
+                        ? (LimitFor(conversation, freeLimit, false), false, false, true)
+                        : (LimitFor(conversation, access.MessageLimit, access.Unlocked), access.Paused, access.Unlocked,
+                            EnforceTurnsFor(access.Plan));
                 }
             }
 
@@ -302,11 +303,12 @@ namespace Yakku.Application.AskBack.Services
                     continue;
                 }
 
-                var (messageLimit, paused, unlocked) = accessByConversation.GetValueOrDefault(
+                var (messageLimit, paused, unlocked, enforceTurns) = accessByConversation.GetValueOrDefault(
                     item.Id,
-                    (freeLimit, false, false));
-                var turn = conversation.TurnFor(userId, messageLimit);
+                    (freeLimit, false, false, true));
+                var turn = conversation.TurnFor(userId, messageLimit, enforceTurns);
                 item.Turn = turn.ToString().ToLowerInvariant();
+                item.FreeFlow = !enforceTurns;
                 item.MessagesLeft = conversation.MessagesLeft(userId, messageLimit);
                 item.IsPaused = paused;
                 item.CanSend = conversation.CanSend && !paused && turn == AskBackTurn.Me;
@@ -353,11 +355,55 @@ namespace Yakku.Application.AskBack.Services
                 ?? throw NotFound("Conversation not found.");
         }
 
+        /// <summary>How many times a send without turns (Yakku Love) is tried when it keeps losing the counter race.</summary>
+        private const int FreeFlowSendAttempts = 5;
+
+        /// <summary>
+        /// A send without turns lost the race on the conversation's message counters: someone else's message was
+        /// saved first. Nothing was saved, so the send can simply be run again against the new counts.
+        /// </summary>
+        private sealed class FreeFlowSendConflictException : Exception
+        {
+            public FreeFlowSendConflictException(AppException original)
+                : base(original.Message, original)
+            {
+                Original = original;
+            }
+
+            public AppException Original { get; }
+        }
+
         public async Task<AskBackMessageResponse> SendMessageAsync(
             Guid userId,
             Guid conversationId,
             SendAskBackMessageRequest request,
             CancellationToken cancellationToken = default)
+        {
+            // On the free and Lite plans a lost race is a real "not your turn" and goes straight back as a 409. On
+            // Yakku Love there are no turns, so the message counters only exist to be correct: two messages sent at
+            // the same moment (the asker and the voter, or a quick double send) are both valid, and the loser is
+            // simply sent again against the counts the winner left.
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    return await SendMessageOnceAsync(userId, conversationId, request, cancellationToken);
+                }
+                catch (FreeFlowSendConflictException conflict)
+                {
+                    if (attempt >= FreeFlowSendAttempts)
+                    {
+                        throw conflict.Original;
+                    }
+                }
+            }
+        }
+
+        private async Task<AskBackMessageResponse> SendMessageOnceAsync(
+            Guid userId,
+            Guid conversationId,
+            SendAskBackMessageRequest request,
+            CancellationToken cancellationToken)
         {
             await _sendValidator.ValidateAndThrowAsync(request, cancellationToken);
 
@@ -393,9 +439,10 @@ namespace Yakku.Application.AskBack.Services
                     "This conversation is paused.");
             }
 
-            // The asker sends first, the voter answers once, and the asker has a limited number of questions.
+            // The asker sends first, the voter answers once, and the asker has a limited number of questions. When the
+            // asker is on Yakku Love there are no turns: only the asker-first order and the budget remain.
             var now = _time.GetUtcNow().UtcDateTime;
-            switch (conversation.TryRecordMessage(userId, access.MessageLimit, now))
+            switch (conversation.TryRecordMessage(userId, access.MessageLimit, now, access.EnforceTurns))
             {
                 case AskBackSendResult.NotYourTurn:
                     throw new AppException(
@@ -465,8 +512,20 @@ namespace Yakku.Application.AskBack.Services
                 ? AskBackMessageDeliveryTracking.Create(message.Id, deliveryRecipient, now)
                 : null;
 
-            var (messageId, created) = await _repository.AddMessageAsync(
-                conversation, message, notification, outbox, delivery, cancellationToken);
+            Guid messageId;
+            bool created;
+            try
+            {
+                (messageId, created) = await _repository.AddMessageAsync(
+                    conversation, message, notification, outbox, delivery, cancellationToken);
+            }
+            catch (AppException exception) when (!access.EnforceTurns
+                && exception.ErrorCode == ApiErrorCodes.AskBackNotYourTurn)
+            {
+                // The repository reports a lost counter race as "not your turn"; without turns it is only a conflict.
+                throw new FreeFlowSendConflictException(exception);
+            }
+
             if (!created)
             {
                 return await _repository.FindByClientMessageIdAsync(
@@ -858,19 +917,32 @@ namespace Yakku.Application.AskBack.Services
         /// unlocked and whether the asker's plan is paused. It is read live, so a plan change shows up on existing
         /// conversations. Nothing is written here: a budget only changes on a purchase reset or a sent message.
         /// </summary>
-        private async Task<(int? MessageLimit, bool Paused, bool Unlocked)> ResolveAccessAsync(
+        private async Task<(int? MessageLimit, bool Paused, bool Unlocked, bool EnforceTurns)> ResolveAccessAsync(
             AskBackConversation conversation,
             CancellationToken cancellationToken)
         {
             if (conversation.CreatorUserId is not { } askerId)
             {
                 // The asker's account is gone; nobody can send anyway.
-                return (await _entitlements.GetFreeMessageLimitAsync(cancellationToken), false, false);
+                return (await _entitlements.GetFreeMessageLimitAsync(cancellationToken), false, false, true);
             }
 
             var access = await _entitlements.GetCardAccessAsync(
                 askerId, conversation.ContentType, conversation.ContentId, cancellationToken);
-            return (LimitFor(conversation, access.MessageLimit, access.Unlocked), access.Paused, access.Unlocked);
+            return (
+                LimitFor(conversation, access.MessageLimit, access.Unlocked),
+                access.Paused,
+                access.Unlocked,
+                EnforceTurnsFor(access.Plan));
+        }
+
+        /// <summary>
+        /// The one-by-one rule (asker, voter, asker, ...) applies to every plan except an active Yakku Love plan of the
+        /// asker. A Love plan that has ended counts as free, so the rule applies again.
+        /// </summary>
+        private static bool EnforceTurnsFor(EffectivePlan plan)
+        {
+            return !(plan.IsPaid && plan.Plan.Code == Plan.YakkuLoveCode);
         }
 
         /// <summary>
@@ -911,8 +983,9 @@ namespace Yakku.Application.AskBack.Services
                 ?? throw NotFound("Conversation not found.");
 
             var access = await ResolveAccessAsync(conversation, cancellationToken);
-            var turn = conversation.TurnFor(userId, access.MessageLimit);
+            var turn = conversation.TurnFor(userId, access.MessageLimit, access.EnforceTurns);
             response.Turn = turn.ToString().ToLowerInvariant();
+            response.FreeFlow = !access.EnforceTurns;
             // Asker-only budget; voters reply on turn and get null.
             response.MessagesLeft = conversation.MessagesLeft(userId, access.MessageLimit);
             response.IsPaused = access.Paused;

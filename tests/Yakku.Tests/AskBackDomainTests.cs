@@ -194,6 +194,68 @@ public class AskBackDomainTests
     }
 
     [Fact]
+    public void WithoutTurns_EitherPersonSendsInARow_ButTheAskerWritesFirst()
+    {
+        var asker = Guid.NewGuid();
+        var voter = Guid.NewGuid();
+        var conversation = NewConversation(asker, voter);
+
+        // The voter still waits for the asker's first message.
+        Assert.Equal(AskBackTurn.Me, conversation.TurnFor(asker, null, enforceTurns: false));
+        Assert.Equal(AskBackTurn.Them, conversation.TurnFor(voter, null, enforceTurns: false));
+        Assert.Equal(AskBackSendResult.NotYourTurn, conversation.TryRecordMessage(voter, null, Now, enforceTurns: false));
+        Assert.Equal(0, conversation.VoterMessageCount);
+
+        // After that nobody has to wait: three in a row each, in any order.
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.Equal(AskBackSendResult.Ok, conversation.TryRecordMessage(asker, null, Now, enforceTurns: false));
+        }
+
+        Assert.Equal(AskBackTurn.Me, conversation.TurnFor(asker, null, enforceTurns: false));
+        Assert.Equal(AskBackTurn.Me, conversation.TurnFor(voter, null, enforceTurns: false));
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.Equal(AskBackSendResult.Ok, conversation.TryRecordMessage(voter, null, Now, enforceTurns: false));
+        }
+
+        Assert.Equal(AskBackSendResult.Ok, conversation.TryRecordMessage(asker, null, Now, enforceTurns: false));
+        Assert.Equal(4, conversation.AskerMessageCount);
+        Assert.Equal(3, conversation.VoterMessageCount);
+    }
+
+    [Fact]
+    public void WithTurns_TheSameSequenceIsStillRefused()
+    {
+        var asker = Guid.NewGuid();
+        var voter = Guid.NewGuid();
+        var conversation = NewConversation(asker, voter);
+
+        Assert.Equal(AskBackSendResult.Ok, conversation.TryRecordMessage(asker, 3, Now));
+        Assert.Equal(AskBackSendResult.NotYourTurn, conversation.TryRecordMessage(asker, 3, Now));
+        Assert.Equal(AskBackSendResult.Ok, conversation.TryRecordMessage(voter, 3, Now));
+        Assert.Equal(AskBackSendResult.NotYourTurn, conversation.TryRecordMessage(voter, 3, Now));
+    }
+
+    [Fact]
+    public void TurnsReturn_WhenTheChatStopsBeingWithoutTurns()
+    {
+        var asker = Guid.NewGuid();
+        var voter = Guid.NewGuid();
+        var conversation = NewConversation(asker, voter);
+
+        // Sent while the asker was on Love: asker 2, voter 0.
+        conversation.TryRecordMessage(asker, null, Now, enforceTurns: false);
+        conversation.TryRecordMessage(asker, null, Now, enforceTurns: false);
+
+        // Love ended: the one-by-one rule applies again, to the counts as they are.
+        Assert.Equal(AskBackTurn.Them, conversation.TurnFor(asker, 3));
+        Assert.Equal(AskBackTurn.Me, conversation.TurnFor(voter, 3));
+        Assert.Equal(AskBackSendResult.NotYourTurn, conversation.TryRecordMessage(asker, 3, Now));
+        Assert.Equal(AskBackSendResult.Ok, conversation.TryRecordMessage(voter, 3, Now));
+    }
+
+    [Fact]
     public void PlanPurchase_ResetsTheBudget_WithAFullNewBudget()
     {
         var asker = Guid.NewGuid();

@@ -2,7 +2,7 @@ namespace Yakku.Application.AskBack
 {
     public static class AskBackOptions
     {
-        public const int MaxMessageLength = 2000;
+        public const int MaxMessageLength = 500;
         public const int MaxReportReasonLength = 500;
         public const int PreviewLength = 80;
 

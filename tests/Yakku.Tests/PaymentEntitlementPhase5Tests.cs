@@ -221,7 +221,7 @@ public sealed class PaymentEntitlementPhase5Tests
     }
 
     [SkippableFact]
-    public async Task Payment_ForAPlan_ConsumesTheFreeAsk_AndKeepsTheFirstTime()
+    public async Task Payment_ForAPlan_DoesNotConsumeTheFreeAsk()
     {
         Skip.IfNot(_fixture.IsAvailable, _fixture.SkipReason);
         await using var context = _fixture.CreateContext();
@@ -230,16 +230,15 @@ public sealed class PaymentEntitlementPhase5Tests
 
         var lite = await SeedPlanOrderAsync(context, user, Plan.YakkuLiteId);
         await FulfillAsync(context, lite, $"pay_fa_lite_{Guid.NewGuid():N}");
-        var consumedAt = await FreeAskConsumedAtAsync(context, user.Id);
-        Assert.NotNull(consumedAt);
+        Assert.Null(await FreeAskConsumedAtAsync(context, user.Id));
 
         var love = await SeedPlanOrderAsync(context, user, Plan.YakkuLoveId);
         await FulfillAsync(context, love, $"pay_fa_love_{Guid.NewGuid():N}");
-        Assert.Equal(consumedAt, await FreeAskConsumedAtAsync(context, user.Id));
+        Assert.Null(await FreeAskConsumedAtAsync(context, user.Id));
     }
 
     [SkippableFact]
-    public async Task Payment_ForACardUnlock_ConsumesTheFreeAsk()
+    public async Task Payment_ForACardUnlock_DoesNotConsumeTheFreeAsk()
     {
         Skip.IfNot(_fixture.IsAvailable, _fixture.SkipReason);
         await using var context = _fixture.CreateContext();
@@ -266,7 +265,7 @@ public sealed class PaymentEntitlementPhase5Tests
 
         await FulfillAsync(context, order, $"pay_fa_card_{Guid.NewGuid():N}");
 
-        Assert.NotNull(await FreeAskConsumedAtAsync(context, user.Id));
+        Assert.Null(await FreeAskConsumedAtAsync(context, user.Id));
     }
 
     private static Task<DateTime?> FreeAskConsumedAtAsync(YakkuDbContext context, Guid userId)

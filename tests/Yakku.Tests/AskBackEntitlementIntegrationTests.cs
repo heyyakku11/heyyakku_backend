@@ -227,7 +227,7 @@ public sealed class AskBackEntitlementIntegrationTests
     [InlineData(Plan.ThisCardCode)]
     [InlineData(Plan.YakkuLiteCode)]
     [InlineData(Plan.YakkuLoveCode)]
-    public async Task BuyingAPlanOrACard_ConsumesTheFreeAsk(string bought)
+    public async Task BuyingAPlanOrACard_DoesNotConsumeTheFreeAsk_UntilTheUserStartsOne(string bought)
     {
         Skip.IfNot(_fixture.IsAvailable, _fixture.SkipReason);
         await using var context = _fixture.CreateContext();
@@ -245,24 +245,23 @@ public sealed class AskBackEntitlementIntegrationTests
             await AskBackIntegrationTests.ActivatePlanAsync(context, scene.Asker.Id, bought);
         }
 
-        var consumedAt = await FreeAskConsumedAtAsync(context, scene.Asker.Id);
-        Assert.NotNull(consumedAt);
-        Assert.False((await entitlements.GetAccessAsync(scene.Asker.Id, scene.Vote.Id)).FreeAskAvailable);
-
-        // Buying again keeps the first time on record.
+        // Buying (twice, even) leaves the free ask untouched.
+        Assert.Null(await FreeAskConsumedAtAsync(context, scene.Asker.Id));
+        Assert.True((await entitlements.GetAccessAsync(scene.Asker.Id, scene.Vote.Id)).FreeAskAvailable);
         await AskBackIntegrationTests.ActivatePlanAsync(context, scene.Asker.Id, Plan.YakkuLiteCode);
-        Assert.Equal(consumedAt, await FreeAskConsumedAtAsync(context, scene.Asker.Id));
+        Assert.Null(await FreeAskConsumedAtAsync(context, scene.Asker.Id));
 
-        // The top reason of a card that is still locked no longer has a free ask to use. (Love opens cards by itself.)
-        if (bought != Plan.YakkuLoveCode)
-        {
-            var reasons = await new ReasonRepository(context)
-                .GetPollOptionReasonsAsync(scene.Poll.Id, scene.Asker.Id, scene.Poll.Options.First().Id);
-            Assert.True(reasons!.Items.Single(item => item.Id == scene.Vote.Id).AskBackLocked);
-            var locked = await Assert.ThrowsAsync<AppException>(() => AskBackIntegrationTests.ServiceFor(context)
-                .CreateConversationAsync(scene.Asker.Id, new CreateAskBackConversationRequest { VoteId = scene.Vote.Id }));
-            Assert.Equal(ApiErrorCodes.AskBackLocked, locked.ErrorCode);
-        }
+        // The user can still spend it on a locked card's top reason, and only that starts consuming it.
+        // (Love opens cards by itself, so it never needs it; here Lite replaced Love.)
+        var reasons = await new ReasonRepository(context)
+            .GetPollOptionReasonsAsync(scene.Poll.Id, scene.Asker.Id, scene.Poll.Options.First().Id);
+        Assert.False(reasons!.Items.Single(item => item.Id == scene.Vote.Id).AskBackLocked);
+
+        var (conversation, _) = await AskBackIntegrationTests.ServiceFor(context)
+            .CreateConversationAsync(scene.Asker.Id, new CreateAskBackConversationRequest { VoteId = scene.Vote.Id });
+        Assert.True(await context.AskBackConversations.Where(item => item.Id == conversation.Id)
+            .Select(item => item.IsFreeAsk).SingleAsync());
+        Assert.NotNull(await FreeAskConsumedAtAsync(context, scene.Asker.Id));
     }
 
     [SkippableFact]
@@ -390,7 +389,13 @@ public sealed class AskBackEntitlementIntegrationTests
     {
         Skip.IfNot(_fixture.IsAvailable, _fixture.SkipReason);
         await using var setup = _fixture.CreateContext();
-        var (scene, conversationId) = await AskBackIntegrationTests.StartedAsync(setup);
+
+        // A card bought on its own (this_card) keeps the one-by-one rule, so only one of the racing questions fits.
+        var scene = await AskBackIntegrationTests.SceneAsync(setup);
+        await AskBackIntegrationTests.EntitlementsFor(setup).GrantCardUnlockAsync(scene.Asker.Id, "poll", scene.Poll.Id);
+        var (started, _) = await AskBackIntegrationTests.ServiceFor(setup).CreateConversationAsync(
+            scene.Asker.Id, new CreateAskBackConversationRequest { VoteId = scene.Vote.Id });
+        var conversationId = started.Id;
 
         var outcomes = await Task.WhenAll(Enumerable.Range(0, 6).Select(async _ =>
         {
@@ -581,6 +586,93 @@ public sealed class AskBackEntitlementIntegrationTests
         Assert.Null(details.MessagesLeft);
         Assert.True(details.CanSend);
         Assert.Equal(10, await context.AskBackMessages.CountAsync(m => m.ConversationId == conversationId));
+    }
+
+    [SkippableFact]
+    public async Task Love_HasNoTurns_BothPeopleCanSendInARow_ButTheAskerWritesFirst()
+    {
+        Skip.IfNot(_fixture.IsAvailable, _fixture.SkipReason);
+        await using var context = _fixture.CreateContext();
+        var (scene, conversationId) = await AskBackIntegrationTests.StartedAsync(context);
+        var service = AskBackIntegrationTests.ServiceFor(context);
+
+        // Before the asker's first message the voter waits; the asker may write at once.
+        var asAsker = await service.GetConversationAsync(scene.Asker.Id, conversationId);
+        var asVoter = await service.GetConversationAsync(scene.Voter.Id, conversationId);
+        Assert.Equal(("me", true, true), (asAsker.Turn, asAsker.CanSend, asAsker.FreeFlow));
+        Assert.Equal(("them", false, true), (asVoter.Turn, asVoter.CanSend, asVoter.FreeFlow));
+        var early = await Assert.ThrowsAsync<AppException>(() => service.SendMessageAsync(
+            scene.Voter.Id, conversationId, AskBackIntegrationTests.Send("Hi first")));
+        Assert.Equal(ApiErrorCodes.AskBackNotYourTurn, early.ErrorCode);
+
+        // After that nobody waits: three from the asker, three from the voter, then the asker again.
+        for (var i = 1; i <= 3; i++)
+        {
+            await service.SendMessageAsync(scene.Asker.Id, conversationId, AskBackIntegrationTests.Send($"Question {i}"));
+        }
+
+        for (var i = 1; i <= 3; i++)
+        {
+            await service.SendMessageAsync(scene.Voter.Id, conversationId, AskBackIntegrationTests.Send($"Answer {i}"));
+        }
+
+        await service.SendMessageAsync(scene.Asker.Id, conversationId, AskBackIntegrationTests.Send("Question 4"));
+
+        asAsker = await service.GetConversationAsync(scene.Asker.Id, conversationId);
+        asVoter = await service.GetConversationAsync(scene.Voter.Id, conversationId);
+        Assert.Equal(("me", true, (int?)null), (asAsker.Turn, asAsker.CanSend, asAsker.MessagesLeft));
+        Assert.Equal(("me", true, (int?)null), (asVoter.Turn, asVoter.CanSend, asVoter.MessagesLeft));
+        Assert.Equal(7, await context.AskBackMessages.CountAsync(m => m.ConversationId == conversationId));
+
+        var listed = (await service.ListConversationsAsync(scene.Voter.Id, null, null)).Items
+            .Single(item => item.Id == conversationId);
+        Assert.Equal(("me", true, true), (listed.Turn, listed.CanSend, listed.FreeFlow));
+    }
+
+    [SkippableFact]
+    public async Task Lite_KeepsTheOneByOneRule()
+    {
+        Skip.IfNot(_fixture.IsAvailable, _fixture.SkipReason);
+        await using var context = _fixture.CreateContext();
+        var asker = await AskBackIntegrationTests.AddUserAsync(context);
+        await AskBackIntegrationTests.ActivatePlanAsync(context, asker.Id, Plan.YakkuLiteCode);
+        var card = await CardWithReasonAsync(context, asker.Id);
+        await AskBackIntegrationTests.EntitlementsFor(context).UnlockAsync(asker.Id, card.Vote.Id);
+        var service = AskBackIntegrationTests.ServiceFor(context);
+        var (conversation, _) = await service.CreateConversationAsync(
+            asker.Id, new CreateAskBackConversationRequest { VoteId = card.Vote.Id });
+
+        Assert.False(conversation.FreeFlow);
+        await service.SendMessageAsync(asker.Id, conversation.Id, AskBackIntegrationTests.Send("Why?"));
+        var twice = await Assert.ThrowsAsync<AppException>(() => service.SendMessageAsync(
+            asker.Id, conversation.Id, AskBackIntegrationTests.Send("Hello?")));
+        Assert.Equal(ApiErrorCodes.AskBackNotYourTurn, twice.ErrorCode);
+
+        await service.SendMessageAsync(card.Voter.Id, conversation.Id, AskBackIntegrationTests.Send("Because."));
+        var voterTwice = await Assert.ThrowsAsync<AppException>(() => service.SendMessageAsync(
+            card.Voter.Id, conversation.Id, AskBackIntegrationTests.Send("Also.")));
+        Assert.Equal(ApiErrorCodes.AskBackNotYourTurn, voterTwice.ErrorCode);
+    }
+
+    [SkippableFact]
+    public async Task Love_ConcurrentMessages_FromBothPeople_AreAllStored()
+    {
+        Skip.IfNot(_fixture.IsAvailable, _fixture.SkipReason);
+        await using var setup = _fixture.CreateContext();
+        var (scene, conversationId) = await AskBackIntegrationTests.StartedAsync(setup);
+        await AskBackIntegrationTests.ServiceFor(setup).SendMessageAsync(
+            scene.Asker.Id, conversationId, AskBackIntegrationTests.Send("First"));
+
+        var senders = new[] { scene.Asker.Id, scene.Voter.Id, scene.Asker.Id, scene.Voter.Id };
+        var results = await Task.WhenAll(senders.Select(async sender =>
+        {
+            await using var context = _fixture.CreateContext();
+            return await AskBackIntegrationTests.ServiceFor(context).SendMessageAsync(
+                sender, conversationId, AskBackIntegrationTests.Send("At the same time"));
+        }));
+
+        Assert.Equal(4, results.Select(result => result.Id).Distinct().Count());
+        Assert.Equal(5, await setup.AskBackMessages.CountAsync(m => m.ConversationId == conversationId));
     }
 
     // ---- reading reasons ----

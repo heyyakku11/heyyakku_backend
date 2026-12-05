@@ -30,6 +30,9 @@ namespace Yakku.Infrastructure.Persistence.Repositories
 
             // Saved with the poll, so the universal share code always resolves to it.
             await _context.ShareCodes.AddAsync(ShareCode.ForPoll(poll), cancellationToken);
+
+            // And its share counters, so every poll can be tracked from the moment it exists.
+            await _context.CardShares.AddAsync(CardShare.ForPoll(poll), cancellationToken);
         }
 
         public void Delete(Poll poll)

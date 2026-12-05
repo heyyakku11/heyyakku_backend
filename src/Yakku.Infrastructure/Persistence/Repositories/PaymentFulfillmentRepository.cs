@@ -142,13 +142,7 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             DateTime capturedAt,
             CancellationToken cancellationToken)
         {
-            // Buying a plan or a card unlock counts as using the user's one free ask back. A conversation top-up does
-            // not: it only adds questions to a chat the buyer already has.
-            if (order.PurchaseType is PaymentPurchaseType.UserPlan or PaymentPurchaseType.CardUnlock)
-            {
-                await FreeAskConsumption.TryConsumeAsync(_context, order.UserId, capturedAt, cancellationToken);
-            }
-
+            // No purchase touches the user's one free ask back: it is spent only when they start a free-ask chat.
             if (order.PurchaseType == PaymentPurchaseType.UserPlan)
             {
                 await ActivateUserPlanAsync(order, capturedAt, cancellationToken);
