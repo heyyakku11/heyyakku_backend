@@ -108,7 +108,7 @@ The close and reopen endpoints stay in the API, but the app only shows reopen fo
 
 ## REST
 
-Base: `/api/v1/ask-back/conversations`. Rate limits per user per minute: writes 60, reads 240.
+Base: `/api/v1/ask-back/conversations`. Rate limits per user per minute: writes 500, reads 1000.
 
 | Method and path | Purpose |
 | --- | --- |

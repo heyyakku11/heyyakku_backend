@@ -219,8 +219,12 @@ builder.Services.AddRateLimiter(options =>
     options.AddPolicy("guest-create",httpContext => FixedWindow(httpContext, permitLimit: guestCreateLimit));
     options.AddPolicy("anonymous-name-regenerate", httpContext => FixedWindow(httpContext, OperationalSettings.AnonymousNames.RegenerateRateLimitPerMinute));
     options.AddPolicy("card-share-write", httpContext => FixedWindow(httpContext, permitLimit: 60));
-    options.AddPolicy("ask-back-write", httpContext => FixedWindow(httpContext, permitLimit: 60));
-    options.AddPolicy("ask-back-read", httpContext => FixedWindow(httpContext, permitLimit: 240));
+    // Writes (send, mark-read, start/close/block, unlock) share one bucket per user.
+    // 500 allows Love free-flow chat without repeated 429s; mark-read still shares this.
+    options.AddPolicy("ask-back-write", httpContext => FixedWindow(httpContext, permitLimit: 500));
+    // Reads (get conversation / messages / list / access) — high enough that a
+    // refresh after each send does not trip the limiter before writes do.
+    options.AddPolicy("ask-back-read", httpContext => FixedWindow(httpContext, permitLimit: 1000));
     options.AddPolicy("payments-write", httpContext => FixedWindow(httpContext, permitLimit: 20));
     options.AddPolicy("payments-read", httpContext => FixedWindow(httpContext, permitLimit: 60));
 });
