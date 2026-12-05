@@ -228,7 +228,7 @@ namespace Yakku.Application.Checks.Services
                 throw new AppException(409, ApiErrorCodes.Conflict, $"A fun card type named \"{theme.Name}\" already exists.", "name");
             }
 
-            await _cache.RemoveAsync(ResponseCacheKeys.FunCatalog, cancellationToken);
+            await _cache.RemoveManyAsync(ResponseCacheKeys.AfterFunThemeChange(), cancellationToken);
             return ToThemeResponse(theme);
         }
 
@@ -301,7 +301,7 @@ namespace Yakku.Application.Checks.Services
 
             await _repository.AddCheckAsync(card, cancellationToken);
             await _repository.SaveChecksAsync(cancellationToken);
-            await _cache.RemoveAsync(ResponseCacheKeys.FunCatalog, cancellationToken);
+            await _cache.RemoveManyAsync(ResponseCacheKeys.AfterFunThemeChange(), cancellationToken);
 
             return new AdminFunCardCreatedResponse
             {
@@ -320,7 +320,7 @@ namespace Yakku.Application.Checks.Services
             }
 
             await _repository.DeleteWithUsageAsync(card, cancellationToken);
-            await _cache.RemoveAsync(ResponseCacheKeys.FunCatalog, cancellationToken);
+            await _cache.RemoveManyAsync(ResponseCacheKeys.AfterFunThemeChange(), cancellationToken);
         }
 
         private static CheckThemeDefinitionResponse ToThemeResponse(CardTheme theme) => new()

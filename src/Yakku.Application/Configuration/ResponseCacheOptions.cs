@@ -9,7 +9,7 @@ namespace Yakku.Application.Configuration
 
         public int PlansSeconds { get; set; } = 600;
 
-        public int CheckThemesSeconds { get; set; } = 1800;
+        public int CheckThemesSeconds { get; set; } = 300;
 
         public int PersonalityTraitsSeconds { get; set; } = 1800;
 
