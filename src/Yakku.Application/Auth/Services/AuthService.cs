@@ -341,10 +341,12 @@ namespace Yakku.Application.Auth.Services
                 ? OtpHasher.Hash(phoneNumber, submitted)
                 : submitted;
             var verification = await _otpChallengeStore.VerifyAndConsumeAsync(
-                phoneNumber,
-                comparisonValue,
-                _policy.MaxVerificationAttempts,
-                cancellationToken);
+    phoneNumber,
+    comparisonValue,
+    _policy,
+    cancellationToken);
+
+                
 
             switch (verification.Status)
             {

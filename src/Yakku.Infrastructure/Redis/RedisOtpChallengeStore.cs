@@ -107,33 +107,43 @@ namespace Yakku.Infrastructure.Redis
 
             return new OtpIssueResult(status, TimeSpan.FromMilliseconds(Math.Max(0, reply[1].GetInt64())));
         }
-
         public async Task<OtpVerificationResult> VerifyAndConsumeAsync(
             string phoneNumber,
             string otpHash,
-            int maxAttempts,
+            OtpPolicy policy,
             CancellationToken cancellationToken = default)
         {
             var reply = await _redis.EvalAsync(
                 OtpChallengeScripts.VerifyAndConsume,
                 [Key(phoneNumber)],
-                [otpHash, maxAttempts],
+                [otpHash, policy.MaxVerificationAttempts],
                 cancellationToken);
 
             switch (reply[0].GetInt64())
             {
                 case 1:
-                    var challenge = JsonSerializer.Deserialize<OtpChallenge>(reply[1].GetString()!, JsonOptions)
-                        ?? throw new InvalidOperationException("Stored OTP challenge could not be read.");
-                    return new OtpVerificationResult(OtpVerificationStatus.Verified, challenge);
+                    var challenge = JsonSerializer.Deserialize<OtpChallenge>(
+                        reply[1].GetString()!,
+                        JsonOptions)
+                        ?? throw new InvalidOperationException(
+                            "Stored OTP challenge could not be read.");
+
+                    return new OtpVerificationResult(
+                        OtpVerificationStatus.Verified,
+                        challenge);
+
                 case 0:
                     return new OtpVerificationResult(OtpVerificationStatus.NotFound);
+
                 case 2:
                     return new OtpVerificationResult(OtpVerificationStatus.AttemptsExceeded);
+
                 case 3:
                     return new OtpVerificationResult(OtpVerificationStatus.Invalid);
+
                 default:
-                    throw new InvalidOperationException("OTP verify script returned an unknown status.");
+                    throw new InvalidOperationException(
+                        "OTP verify script returned an unknown status.");
             }
         }
 
