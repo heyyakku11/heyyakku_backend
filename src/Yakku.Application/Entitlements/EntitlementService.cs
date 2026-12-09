@@ -293,7 +293,7 @@ namespace Yakku.Application.Entitlements
             return new GrantCardUnlockResponse
             {
                 UserId = userId,
-                ContentType = type == ShareContentType.Poll ? "poll" : "check",
+                ContentType = type == ShareContentType.Poll ? "poll" : type == ShareContentType.FunCard ? "funcard" : "check",
                 ContentId = contentId,
                 Source = "purchase"
             };
@@ -396,10 +396,11 @@ namespace Yakku.Application.Entitlements
             {
                 "poll" => ShareContentType.Poll,
                 "check" => ShareContentType.Check,
+                "funcard" => ShareContentType.FunCard,
                 _ => throw new AppException(
                     400,
                     ApiErrorCodes.ValidationError,
-                    "contentType must be poll or check.",
+                    "contentType must be poll, check or funcard.",
                     "contentType")
             };
         }

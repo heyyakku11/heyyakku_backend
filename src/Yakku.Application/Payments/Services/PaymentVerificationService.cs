@@ -256,6 +256,7 @@ namespace Yakku.Application.Payments.Services
                 {
                     ShareContentType.Poll => "poll",
                     ShareContentType.Check => "check",
+                    ShareContentType.FunCard => "funcard",
                     _ => null
                 },
                 ContentId = result.ContentId,

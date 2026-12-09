@@ -947,7 +947,7 @@ namespace Yakku.Infrastructure.Persistence.Migrations
 
                     b.ToTable("card_shares", null, t =>
                         {
-                            t.HasCheckConstraint("CK_card_shares_card_type", "\"card_type\" IN ('POLL', 'CHECK', 'PERSONALITY')");
+                            t.HasCheckConstraint("CK_card_shares_card_type", "\"card_type\" IN ('POLL', 'CHECK', 'PERSONALITY', 'FUNCARD')");
 
                             t.HasCheckConstraint("CK_card_shares_counts", "\"instagram\" >= 0 AND \"whatsapp\" >= 0 AND \"facebook\" >= 0 AND \"snapchat\" >= 0");
                         });
@@ -1098,7 +1098,7 @@ namespace Yakku.Infrastructure.Persistence.Migrations
 
                     b.ToTable("card_unlocks", null, t =>
                         {
-                            t.HasCheckConstraint("CK_card_unlocks_content_type", "\"content_type\" IN ('POLL', 'CHECK')");
+                            t.HasCheckConstraint("CK_card_unlocks_content_type", "\"content_type\" IN ('POLL', 'CHECK', 'FUNCARD')");
 
                             t.HasCheckConstraint("CK_card_unlocks_source", "\"source\" IN ('PLAN', 'PURCHASE')");
                         });
@@ -1127,7 +1127,7 @@ namespace Yakku.Infrastructure.Persistence.Migrations
                         .HasDefaultValue(true)
                         .HasColumnName("is_active");
 
-                    b.Property<DateOnly?>("LiveWeekStart")
+                    b.Property<DateOnly>("LiveWeekStart")
                         .HasColumnType("date")
                         .HasColumnName("live_week_start");
 
@@ -1159,7 +1159,7 @@ namespace Yakku.Infrastructure.Persistence.Migrations
 
                     b.ToTable("checks", null, t =>
                         {
-                            t.HasCheckConstraint("CK_checks_live_week_start", "(\"live_week_start\" IS NULL) OR (EXTRACT(ISODOW FROM \"live_week_start\") = 1)");
+                            t.HasCheckConstraint("CK_checks_live_week_start", "EXTRACT(ISODOW FROM \"live_week_start\") = 1");
                         });
                 });
 
@@ -1565,6 +1565,88 @@ namespace Yakku.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_entitlement_audit_logs_outcome", "\"outcome\" IN ('SUCCESS', 'FAILURE', 'DENIED', 'SUSPICIOUS')");
                         });
+                });
+
+            modelBuilder.Entity("Yakku.Domain.Entities.FunCard", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("CardThemeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("card_theme_id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<bool>("IsActive")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(true)
+                        .HasColumnName("is_active");
+
+                    b.Property<string>("Question")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("question");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("title");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CardThemeId")
+                        .HasDatabaseName("IX_fun_cards_card_theme_id");
+
+                    b.HasIndex("CreatedAt")
+                        .HasDatabaseName("IX_fun_cards_created_at");
+
+                    b.ToTable("fun_cards", (string)null);
+                });
+
+            modelBuilder.Entity("Yakku.Domain.Entities.FunCardOption", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("FunCardId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("fun_card_id");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer")
+                        .HasColumnName("sort_order");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FunCardId", "SortOrder")
+                        .IsUnique()
+                        .HasDatabaseName("IX_fun_card_options_fun_card_id_sort_order");
+
+                    b.ToTable("fun_card_options", (string)null);
                 });
 
             modelBuilder.Entity("Yakku.Domain.Entities.Guest", b =>
@@ -2255,7 +2337,7 @@ namespace Yakku.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_payment_orders_amount_not_negative", "\"amount_in_paise\" >= 0");
 
-                            t.HasCheckConstraint("CK_payment_orders_card_unlock_shape", "(\"purchase_type\" <> 'CARDUNLOCK') OR (\"plan_id\" IS NOT NULL AND \"content_type\" IN ('POLL', 'CHECK') AND \"content_id\" IS NOT NULL)");
+                            t.HasCheckConstraint("CK_payment_orders_card_unlock_shape", "(\"purchase_type\" <> 'CARDUNLOCK') OR (\"plan_id\" IS NOT NULL AND \"content_type\" IN ('POLL', 'CHECK', 'FUNCARD') AND \"content_id\" IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_payment_orders_conversation_id_only_for_top_up", "\"conversation_id\" IS NULL OR \"purchase_type\" = 'CONVERSATIONTOPUP'");
 
@@ -2682,11 +2764,21 @@ namespace Yakku.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("expires_at");
 
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("idempotency_key");
+
                     b.Property<string>("Question")
                         .IsRequired()
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("question");
+
+                    b.Property<string>("RequestHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("request_hash");
 
                     b.Property<string>("ShareCode")
                         .IsRequired()
@@ -2726,6 +2818,11 @@ namespace Yakku.Infrastructure.Persistence.Migrations
                     b.HasIndex("CreatorId", "CreatedAt")
                         .IsDescending(false, true)
                         .HasDatabaseName("IX_polls_created_by_created_at");
+
+                    b.HasIndex("CreatorId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("IX_polls_creator_id_idempotency_key")
+                        .HasFilter("\"idempotency_key\" IS NOT NULL");
 
                     b.ToTable("polls", null, t =>
                         {
@@ -3118,7 +3215,7 @@ namespace Yakku.Infrastructure.Persistence.Migrations
 
                     b.ToTable("reason_reports", null, t =>
                         {
-                            t.HasCheckConstraint("CK_reason_reports_content_type", "\"content_type\" IN ('POLL', 'CHECK')");
+                            t.HasCheckConstraint("CK_reason_reports_content_type", "\"content_type\" IN ('POLL', 'CHECK', 'FUNCARD')");
 
                             t.HasCheckConstraint("CK_reason_reports_status", "\"status\" IN ('PENDING', 'APPROVED', 'REJECTED')");
                         });
@@ -3213,6 +3310,10 @@ namespace Yakku.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("user_check_id");
 
+                    b.Property<Guid?>("UserFunCardId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_fun_card_id");
+
                     b.HasKey("Code");
 
                     b.HasIndex("PersonalityCardId")
@@ -3230,13 +3331,18 @@ namespace Yakku.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("IX_share_codes_user_check_id")
                         .HasFilter("\"user_check_id\" IS NOT NULL");
 
+                    b.HasIndex("UserFunCardId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_share_codes_user_fun_card_id")
+                        .HasFilter("\"user_fun_card_id\" IS NOT NULL");
+
                     b.ToTable("share_codes", null, t =>
                         {
                             t.HasCheckConstraint("CK_share_codes_code_not_blank", "char_length(btrim(\"code\")) > 0");
 
-                            t.HasCheckConstraint("CK_share_codes_content_type", "\"content_type\" IN ('POLL', 'CHECK', 'PERSONALITY')");
+                            t.HasCheckConstraint("CK_share_codes_content_type", "\"content_type\" IN ('POLL', 'CHECK', 'PERSONALITY', 'FUNCARD')");
 
-                            t.HasCheckConstraint("CK_share_codes_one_target", "(\"content_type\" = 'POLL' AND \"poll_id\" IS NOT NULL AND \"user_check_id\" IS NULL AND \"personality_card_id\" IS NULL)\r\nOR\r\n(\"content_type\" = 'CHECK' AND \"poll_id\" IS NULL AND \"user_check_id\" IS NOT NULL AND \"personality_card_id\" IS NULL)\r\nOR\r\n(\"content_type\" = 'PERSONALITY' AND \"poll_id\" IS NULL AND \"user_check_id\" IS NULL AND \"personality_card_id\" IS NOT NULL)");
+                            t.HasCheckConstraint("CK_share_codes_one_target", "(\"content_type\" = 'POLL' AND \"poll_id\" IS NOT NULL AND \"user_check_id\" IS NULL AND \"user_fun_card_id\" IS NULL AND \"personality_card_id\" IS NULL)\nOR\n(\"content_type\" = 'CHECK' AND \"poll_id\" IS NULL AND \"user_check_id\" IS NOT NULL AND \"user_fun_card_id\" IS NULL AND \"personality_card_id\" IS NULL)\nOR\n(\"content_type\" = 'PERSONALITY' AND \"poll_id\" IS NULL AND \"user_check_id\" IS NULL AND \"user_fun_card_id\" IS NULL AND \"personality_card_id\" IS NOT NULL)\nOR\n(\"content_type\" = 'FUNCARD' AND \"poll_id\" IS NULL AND \"user_check_id\" IS NULL AND \"user_fun_card_id\" IS NOT NULL AND \"personality_card_id\" IS NULL)");
                         });
                 });
 
@@ -3483,7 +3589,10 @@ namespace Yakku.Infrastructure.Persistence.Migrations
                         .HasColumnName("share_code");
 
                     b.Property<int>("Status")
-                        .HasColumnType("integer");
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("status");
 
                     b.Property<Guid>("UserId")
                         .HasColumnType("uuid")
@@ -3574,7 +3683,7 @@ namespace Yakku.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_user_check_votes_custom_answer_not_blank", "\"custom_answer\" IS NULL OR char_length(btrim(\"custom_answer\")) > 0");
 
-                            t.HasCheckConstraint("CK_user_check_votes_one_choice", "(\"check_option_id\" IS NOT NULL AND \"custom_answer\" IS NULL)\r\nOR\r\n(\"check_option_id\" IS NULL AND \"custom_answer\" IS NOT NULL)");
+                            t.HasCheckConstraint("CK_user_check_votes_one_choice", "(\"check_option_id\" IS NOT NULL AND \"custom_answer\" IS NULL)\nOR\n(\"check_option_id\" IS NULL AND \"custom_answer\" IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_user_check_votes_reason_not_blank", "\"reason\" IS NULL OR char_length(btrim(\"reason\")) > 0");
                         });
@@ -3608,6 +3717,138 @@ namespace Yakku.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("IX_user_deletion_requests_user_id");
 
                     b.ToTable("user_deletion_requests", (string)null);
+                });
+
+            modelBuilder.Entity("Yakku.Domain.Entities.UserFunCard", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime?>("ClosedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("closed_at");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<DateTime?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<Guid>("FunCardId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("fun_card_id");
+
+                    b.Property<string>("ShareCode")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("share_code");
+
+                    b.Property<int>("Status")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FunCardId")
+                        .HasDatabaseName("IX_user_fun_cards_fun_card_id");
+
+                    b.HasIndex("ShareCode")
+                        .IsUnique()
+                        .HasDatabaseName("IX_user_fun_cards_share_code");
+
+                    b.HasIndex("UserId", "CreatedAt")
+                        .HasDatabaseName("IX_user_fun_cards_user_id_created_at");
+
+                    b.HasIndex("UserId", "FunCardId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_user_fun_cards_user_id_fun_card_id");
+
+                    b.ToTable("user_fun_cards", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_user_fun_cards_share_code_not_blank", "char_length(btrim(\"share_code\")) > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Yakku.Domain.Entities.UserFunCardVote", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("now()");
+
+                    b.Property<string>("CustomAnswer")
+                        .HasColumnType("text")
+                        .HasColumnName("custom_answer");
+
+                    b.Property<Guid>("FunCardId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("fun_card_id");
+
+                    b.Property<Guid?>("FunCardOptionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("fun_card_option_id");
+
+                    b.Property<string>("Reason")
+                        .HasColumnType("text")
+                        .HasColumnName("reason");
+
+                    b.Property<Guid>("UserFunCardId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("user_fun_card_id");
+
+                    b.Property<Guid>("VoterId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("voter_id");
+
+                    b.Property<string>("VoterRole")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("USER")
+                        .HasColumnName("voter_role");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FunCardOptionId")
+                        .HasDatabaseName("IX_user_fun_card_votes_fun_card_option_id");
+
+                    b.HasIndex("VoterId")
+                        .HasDatabaseName("IX_user_fun_card_votes_voter_id");
+
+                    b.HasIndex("FunCardOptionId", "FunCardId");
+
+                    b.HasIndex("UserFunCardId", "VoterId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_user_fun_card_votes_user_fun_card_id_voter_id");
+
+                    b.ToTable("user_fun_card_votes", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_user_fun_card_votes_custom_answer_not_blank", "\"custom_answer\" IS NULL OR char_length(btrim(\"custom_answer\")) > 0");
+
+                            t.HasCheckConstraint("CK_user_fun_card_votes_one_choice", "(\"fun_card_option_id\" IS NOT NULL AND \"custom_answer\" IS NULL)\nOR\n(\"fun_card_option_id\" IS NULL AND \"custom_answer\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_user_fun_card_votes_reason_not_blank", "\"reason\" IS NULL OR char_length(btrim(\"reason\")) > 0");
+                        });
                 });
 
             modelBuilder.Entity("Yakku.Domain.Entities.UserPermission", b =>
@@ -4385,6 +4626,27 @@ namespace Yakku.Infrastructure.Persistence.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("Yakku.Domain.Entities.FunCard", b =>
+                {
+                    b.HasOne("Yakku.Domain.Entities.CardTheme", "CardTheme")
+                        .WithMany()
+                        .HasForeignKey("CardThemeId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("CardTheme");
+                });
+
+            modelBuilder.Entity("Yakku.Domain.Entities.FunCardOption", b =>
+                {
+                    b.HasOne("Yakku.Domain.Entities.FunCard", "FunCard")
+                        .WithMany("Options")
+                        .HasForeignKey("FunCardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("FunCard");
+                });
+
             modelBuilder.Entity("Yakku.Domain.Entities.MediaUploadSession", b =>
                 {
                     b.HasOne("Yakku.Domain.Entities.Poll", "Poll")
@@ -4592,7 +4854,7 @@ namespace Yakku.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Yakku.Domain.Entities.SavedCard", b =>
                 {
-                    b.HasOne("Yakku.Domain.Entities.Check", "Check")
+                    b.HasOne("Yakku.Domain.Entities.FunCard", "FunCard")
                         .WithMany()
                         .HasForeignKey("FunCardId")
                         .OnDelete(DeleteBehavior.Cascade);
@@ -4608,7 +4870,7 @@ namespace Yakku.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.Navigation("Check");
+                    b.Navigation("FunCard");
 
                     b.Navigation("Poll");
 
@@ -4630,6 +4892,11 @@ namespace Yakku.Infrastructure.Persistence.Migrations
                     b.HasOne("Yakku.Domain.Entities.UserCheck", null)
                         .WithMany()
                         .HasForeignKey("UserCheckId")
+                        .OnDelete(DeleteBehavior.Cascade);
+
+                    b.HasOne("Yakku.Domain.Entities.UserFunCard", null)
+                        .WithMany()
+                        .HasForeignKey("UserFunCardId")
                         .OnDelete(DeleteBehavior.Cascade);
                 });
 
@@ -4706,6 +4973,44 @@ namespace Yakku.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Yakku.Domain.Entities.UserFunCard", b =>
+                {
+                    b.HasOne("Yakku.Domain.Entities.FunCard", "FunCard")
+                        .WithMany("UserFunCards")
+                        .HasForeignKey("FunCardId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Yakku.Domain.Entities.User", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("FunCard");
+
+                    b.Navigation("User");
+                });
+
+            modelBuilder.Entity("Yakku.Domain.Entities.UserFunCardVote", b =>
+                {
+                    b.HasOne("Yakku.Domain.Entities.UserFunCard", "UserFunCard")
+                        .WithMany("Votes")
+                        .HasForeignKey("UserFunCardId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Yakku.Domain.Entities.FunCardOption", "FunCardOption")
+                        .WithMany("Votes")
+                        .HasForeignKey("FunCardOptionId", "FunCardId")
+                        .HasPrincipalKey("Id", "FunCardId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("FunCardOption");
+
+                    b.Navigation("UserFunCard");
                 });
 
             modelBuilder.Entity("Yakku.Domain.Entities.UserPermission", b =>
@@ -4824,6 +5129,18 @@ namespace Yakku.Infrastructure.Persistence.Migrations
                     b.Navigation("Sessions");
                 });
 
+            modelBuilder.Entity("Yakku.Domain.Entities.FunCard", b =>
+                {
+                    b.Navigation("Options");
+
+                    b.Navigation("UserFunCards");
+                });
+
+            modelBuilder.Entity("Yakku.Domain.Entities.FunCardOption", b =>
+                {
+                    b.Navigation("Votes");
+                });
+
             modelBuilder.Entity("Yakku.Domain.Entities.PaymentOrder", b =>
                 {
                     b.Navigation("Attempts");
@@ -4891,6 +5208,11 @@ namespace Yakku.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("Yakku.Domain.Entities.UserCheck", b =>
+                {
+                    b.Navigation("Votes");
+                });
+
+            modelBuilder.Entity("Yakku.Domain.Entities.UserFunCard", b =>
                 {
                     b.Navigation("Votes");
                 });

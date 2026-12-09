@@ -78,16 +78,30 @@ namespace Yakku.API.Controllers
 
         [HttpPost("me/anonymous-name")]
         [EnableRateLimiting("anonymous-name-regenerate")]
-        [EndpointSummary("Regenerate My Anonymous Name")]
-        [EndpointDescription("Gives the signed-in user a new random, unique anonymous name, saves it to their profile and returns it. The user comes from the access token; there is no request body. Limited to 10 calls per minute per user.")]
+        [EndpointSummary("Generate A New Anonymous Name")]
+        [EndpointDescription("Generates a random, unique anonymous name and keeps it as the signed-in user's pending name for 5 minutes. The profile is NOT changed until the user calls PUT on this route. Calling again replaces the pending name. There is no request body. Limited to 10 calls per minute per user.")]
+        [ProducesResponseType(typeof(ApiResponse<AnonymousNameResponse>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status429TooManyRequests)]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status503ServiceUnavailable)]
+        public async Task<IActionResult> GenerateAnonymousName(CancellationToken cancellationToken)
+        {
+            var result = await _anonymousNameService.GenerateAsync(User.GetRequiredUserId(), cancellationToken);
+            return Ok(ApiResponse.Ok(result, "Anonymous name generated. Save it to use it."));
+        }
+
+        [HttpPut("me/anonymous-name")]
+        [EnableRateLimiting("anonymous-name-regenerate")]
+        [EndpointSummary("Save The Generated Anonymous Name")]
+        [EndpointDescription("Saves the name last generated with POST on this route as the signed-in user's anonymous name. Returns 404 when nothing is pending (never generated, or the 5 minutes passed) and 409 when the name was taken in the meantime. There is no request body.")]
         [ProducesResponseType(typeof(ApiResponse<AnonymousNameResponse>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status429TooManyRequests)]
-        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status503ServiceUnavailable)]
-        public async Task<IActionResult> RegenerateAnonymousName(CancellationToken cancellationToken)
+        public async Task<IActionResult> SaveAnonymousName(CancellationToken cancellationToken)
         {
-            var result = await _anonymousNameService.RegenerateAsync(User.GetRequiredUserId(), cancellationToken);
+            var result = await _anonymousNameService.SaveAsync(User.GetRequiredUserId(), cancellationToken);
             return Ok(ApiResponse.Ok(result, "Anonymous name updated successfully"));
         }
 

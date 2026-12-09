@@ -16,12 +16,12 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             _context = context;
         }
 
-        public Task<Check?> GetActiveFunCardAsync(Guid checkId, CancellationToken cancellationToken = default)
+        public Task<FunCard?> GetActiveFunCardAsync(Guid funCardId, CancellationToken cancellationToken = default)
         {
-            return _context.Checks
+            return _context.FunCards
                 .AsNoTracking()
                 .FirstOrDefaultAsync(
-                    check => check.Id == checkId && check.LiveWeekStart == null && check.IsActive,
+                    card => card.Id == funCardId && card.IsActive,
                     cancellationToken);
         }
 
@@ -92,10 +92,10 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             var query = _context.SavedCards
                 .AsNoTracking()
                 .Include(saved => saved.Poll).ThenInclude(poll => poll!.Options)
-                .Include(saved => saved.Check).ThenInclude(check => check!.Options)
+                .Include(saved => saved.FunCard).ThenInclude(card => card!.Options)
                 .Where(saved => saved.UserId == userId
                     && (saved.CardType == SavedCardType.Poll
-                        || (saved.Check != null && saved.Check.LiveWeekStart == null && saved.Check.IsActive)));
+                        || (saved.FunCard != null && saved.FunCard.IsActive)));
 
             if (cursorSavedAt is not null && cursorId is not null)
             {

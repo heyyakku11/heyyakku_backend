@@ -149,6 +149,8 @@ namespace Yakku.Infrastructure
             services.AddScoped<IGuestRepository, GuestRepository>();
             services.AddScoped<IVoteRepository, VoteRepository>();
             services.AddScoped<ICheckRepository, CheckRepository>();
+            services.AddScoped<IFunCardRepository, FunCardRepository>();
+            services.AddScoped<IUserFunCardRepository, UserFunCardRepository>();
             services.AddScoped<Yakku.Application.Community.Interfaces.ICommunityWaitlistRepository, CommunityWaitlistRepository>();
             services.AddScoped<Yakku.Application.Community.Interfaces.ICommunityQueuedQuestionRepository, CommunityQueuedQuestionRepository>();
             services.AddScoped<Yakku.Application.Checks.Themes.ICheckThemeRepository, CheckThemeRepository>();
@@ -164,6 +166,7 @@ namespace Yakku.Infrastructure
             services.AddScoped<Yakku.Application.Users.Interfaces.IAnonymousNameRepository, AnonymousNameRepository>();
             services.AddScoped<Yakku.Application.Users.Interfaces.IUserPermissionRepository, UserPermissionRepository>();
             services.AddScoped<Yakku.Application.Users.Interfaces.IAnonymousNameReservations, RedisAnonymousNameReservations>();
+            services.AddScoped<Yakku.Application.Users.Interfaces.IPendingAnonymousNames, RedisPendingAnonymousNames>();
             services.AddScoped<IAdminAuthStore, RedisAdminAuthStore>();
             services.AddScoped<ISystemHealthService, SystemHealthService>();
             services.AddSingleton<IFirebaseNotificationProvider, FirebaseNotificationProvider>();

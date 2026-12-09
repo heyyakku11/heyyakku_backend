@@ -23,6 +23,17 @@ namespace Yakku.Application.Checks.Themes
             return Legacy(check.Title, "#FFFFFF");
         }
 
+        /// <summary>The theme of a fun card: its card theme, or a fallback synthesized from the title.</summary>
+        public static CheckThemeResponse ToResponse(FunCard card)
+        {
+            if (card.CardTheme is { } type)
+            {
+                return new CheckThemeResponse { CheckTypeId = type.Id, CheckType = type.Name, Config = ConfigOf(type) };
+            }
+
+            return Legacy(card.Title, "#FFFFFF");
+        }
+
         public static CheckThemeResponse Legacy(string title, string backgroundColor)
         {
             return new CheckThemeResponse

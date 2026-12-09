@@ -17,6 +17,12 @@ namespace Yakku.Application.Polls.Interfaces
 
         Task<PollEntity?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
 
+        /// <summary>The creator's poll made with this idempotency key, if any.</summary>
+        Task<PollEntity?> FindByIdempotencyKeyAsync(Guid creatorId, string idempotencyKey, CancellationToken cancellationToken = default);
+
+        /// <summary>True when the exception is the unique violation on (creator, idempotency key): another request with the same key won.</summary>
+        bool IsIdempotencyKeyViolation(Exception exception);
+
         Task<PollEntity?> GetByIdAndCreatorAsync(
             Guid id,
             Guid creatorId,
@@ -27,6 +33,18 @@ namespace Yakku.Application.Polls.Interfaces
             DateTime? cursorCreatedAt,
             Guid? cursorId,
             int take,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// Saves the owner's own answer to their poll (adds it, or replaces the existing one) only while the poll is still
+        /// editable; a row lock keeps a racing share from slipping in between. False when the poll is not theirs or is no longer editable.
+        /// </summary>
+        Task<bool> TryUpsertOwnerAnswerAsync(
+            Guid pollId,
+            Guid ownerId,
+            Guid? pollOptionId,
+            string? customAnswer,
+            string? reason,
             CancellationToken cancellationToken = default);
 
         Task<int> TryMarkActiveAsync(

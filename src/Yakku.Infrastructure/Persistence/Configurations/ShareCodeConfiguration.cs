@@ -12,7 +12,7 @@ namespace Yakku.Infrastructure.Persistence.Configurations
             {
                 table.HasCheckConstraint(
                     "CK_share_codes_content_type",
-                    "\"content_type\" IN ('POLL', 'CHECK', 'PERSONALITY')");
+                    "\"content_type\" IN ('POLL', 'CHECK', 'PERSONALITY', 'FUNCARD')");
                 table.HasCheckConstraint(
                     "CK_share_codes_code_not_blank",
                     "char_length(btrim(\"code\")) > 0");
@@ -20,11 +20,13 @@ namespace Yakku.Infrastructure.Persistence.Configurations
                 table.HasCheckConstraint(
                     "CK_share_codes_one_target",
                     """
-                    ("content_type" = 'POLL' AND "poll_id" IS NOT NULL AND "user_check_id" IS NULL AND "personality_card_id" IS NULL)
+                    ("content_type" = 'POLL' AND "poll_id" IS NOT NULL AND "user_check_id" IS NULL AND "user_fun_card_id" IS NULL AND "personality_card_id" IS NULL)
                     OR
-                    ("content_type" = 'CHECK' AND "poll_id" IS NULL AND "user_check_id" IS NOT NULL AND "personality_card_id" IS NULL)
+                    ("content_type" = 'CHECK' AND "poll_id" IS NULL AND "user_check_id" IS NOT NULL AND "user_fun_card_id" IS NULL AND "personality_card_id" IS NULL)
                     OR
-                    ("content_type" = 'PERSONALITY' AND "poll_id" IS NULL AND "user_check_id" IS NULL AND "personality_card_id" IS NOT NULL)
+                    ("content_type" = 'PERSONALITY' AND "poll_id" IS NULL AND "user_check_id" IS NULL AND "user_fun_card_id" IS NULL AND "personality_card_id" IS NOT NULL)
+                    OR
+                    ("content_type" = 'FUNCARD' AND "poll_id" IS NULL AND "user_check_id" IS NULL AND "user_fun_card_id" IS NOT NULL AND "personality_card_id" IS NULL)
                     """);
             });
 
@@ -43,6 +45,7 @@ namespace Yakku.Infrastructure.Persistence.Configurations
 
             builder.Property(x => x.PollId).HasColumnName("poll_id");
             builder.Property(x => x.UserCheckId).HasColumnName("user_check_id");
+            builder.Property(x => x.UserFunCardId).HasColumnName("user_fun_card_id");
             builder.Property(x => x.PersonalityCardId).HasColumnName("personality_card_id");
 
             builder.Property(x => x.CreatedAt)
@@ -61,6 +64,11 @@ namespace Yakku.Infrastructure.Persistence.Configurations
                 .HasFilter("\"user_check_id\" IS NOT NULL")
                 .HasDatabaseName("IX_share_codes_user_check_id");
 
+            builder.HasIndex(x => x.UserFunCardId)
+                .IsUnique()
+                .HasFilter("\"user_fun_card_id\" IS NOT NULL")
+                .HasDatabaseName("IX_share_codes_user_fun_card_id");
+
             builder.HasIndex(x => x.PersonalityCardId)
                 .IsUnique()
                 .HasFilter("\"personality_card_id\" IS NOT NULL")
@@ -75,6 +83,12 @@ namespace Yakku.Infrastructure.Persistence.Configurations
             builder.HasOne<Poll>()
                 .WithMany()
                 .HasForeignKey(x => x.PollId)
+                .IsRequired(false)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            builder.HasOne<UserFunCard>()
+                .WithMany()
+                .HasForeignKey(x => x.UserFunCardId)
                 .IsRequired(false)
                 .OnDelete(DeleteBehavior.Cascade);
 

@@ -93,51 +93,108 @@ public sealed class AnonymousNameUnitTests
     }
 
     [Fact]
-    public async Task Regeneration_ReturnsTheNewName_AndReleasesTheHold()
+    public async Task Generate_KeepsThePendingName_HoldsIt_AndDoesNotTouchTheProfile()
     {
         var reservations = new MemoryReservations();
+        var pending = new MemoryPending();
         var repository = new ScriptedRepository(AnonymousNameUpdateResult.Updated);
-        var service = NewService(new SequenceGenerator("NewNameHere"), reservations, repository);
+        var service = NewService(new SequenceGenerator("NewNameHere"), reservations, repository, pending);
+        var userId = Guid.NewGuid();
 
-        var response = await service.RegenerateAsync(Guid.NewGuid());
+        var response = await service.GenerateAsync(userId);
 
         Assert.Equal("NewNameHere", response.AnonymousName);
-        Assert.False(reservations.IsHeld("NewNameHere"));
+        Assert.NotNull(response.ExpiresAt);
+        Assert.Equal("NewNameHere", await pending.GetAsync(userId));
+        Assert.True(reservations.IsHeld("NewNameHere"));
+        Assert.Empty(repository.Attempted);
     }
 
     [Fact]
-    public async Task Regeneration_RetriesWithAFreshName_WhenTheDatabaseReportsACollision()
+    public async Task GeneratingAgain_ReplacesTheSameKey_AndReleasesTheOldHold()
     {
-        var repository = new ScriptedRepository(AnonymousNameUpdateResult.Conflict, AnonymousNameUpdateResult.Conflict, AnonymousNameUpdateResult.Updated);
-        var service = NewService(new SequenceGenerator("FirstName", "SecondName", "ThirdName"), new MemoryReservations(), repository);
+        var reservations = new MemoryReservations();
+        var pending = new MemoryPending();
+        var service = NewService(new SequenceGenerator("FirstName", "SecondName"), reservations, new ScriptedRepository(AnonymousNameUpdateResult.Updated), pending);
+        var userId = Guid.NewGuid();
 
-        var response = await service.RegenerateAsync(Guid.NewGuid());
+        await service.GenerateAsync(userId);
+        await service.GenerateAsync(userId);
 
-        Assert.Equal("ThirdName", response.AnonymousName);
-        Assert.Equal(["FirstName", "SecondName", "ThirdName"], repository.Attempted);
+        Assert.Equal("SecondName", await pending.GetAsync(userId));
+        Assert.Equal(1, pending.Count);
+        Assert.False(reservations.IsHeld("FirstName"));
+        Assert.True(reservations.IsHeld("SecondName"));
     }
 
     [Fact]
-    public async Task Regeneration_ExhaustingRetries_Returns503_AndNeverReportsASuccess()
+    public async Task Save_WritesThePendingName_ThenClearsRedis()
     {
-        var repository = new ScriptedRepository(AnonymousNameUpdateResult.Conflict);
-        var service = NewService(new RandomGenerator(), new MemoryReservations(), repository);
+        var reservations = new MemoryReservations();
+        var pending = new MemoryPending();
+        var repository = new ScriptedRepository(AnonymousNameUpdateResult.Updated);
+        var service = NewService(new SequenceGenerator("KeepThisName"), reservations, repository, pending);
+        var userId = Guid.NewGuid();
+        await service.GenerateAsync(userId);
 
-        var exception = await Assert.ThrowsAsync<AppException>(() => service.RegenerateAsync(Guid.NewGuid()));
+        var response = await service.SaveAsync(userId);
 
-        Assert.Equal(503, exception.StatusCode);
-        Assert.Equal(ApiErrorCodes.AnonymousNameUnavailable, exception.ErrorCode);
-        Assert.Equal(OperationalSettings.AnonymousNames.MaxAttempts, repository.Attempted.Count);
+        Assert.Equal("KeepThisName", response.AnonymousName);
+        Assert.Equal(["KeepThisName"], repository.Attempted);
+        Assert.Null(await pending.GetAsync(userId));
+        Assert.False(reservations.IsHeld("KeepThisName"));
     }
 
     [Fact]
-    public async Task Regeneration_ForAUserWithoutAProfile_Returns404()
+    public async Task Save_WithNothingPending_Returns404()
     {
-        var service = NewService(new RandomGenerator(), new MemoryReservations(), new ScriptedRepository(AnonymousNameUpdateResult.ProfileNotFound));
+        var service = NewService(new RandomGenerator(), new MemoryReservations(), new ScriptedRepository(AnonymousNameUpdateResult.Updated), new MemoryPending());
 
-        var exception = await Assert.ThrowsAsync<AppException>(() => service.RegenerateAsync(Guid.NewGuid()));
+        var exception = await Assert.ThrowsAsync<AppException>(() => service.SaveAsync(Guid.NewGuid()));
 
         Assert.Equal(404, exception.StatusCode);
+    }
+
+    [Fact]
+    public async Task Save_WhenTheNameWasTakenMeanwhile_Returns409_AndDropsThePendingName()
+    {
+        var pending = new MemoryPending();
+        var service = NewService(new SequenceGenerator("RacedName"), new MemoryReservations(), new ScriptedRepository(AnonymousNameUpdateResult.Conflict), pending);
+        var userId = Guid.NewGuid();
+        await service.GenerateAsync(userId);
+
+        var exception = await Assert.ThrowsAsync<AppException>(() => service.SaveAsync(userId));
+
+        Assert.Equal(409, exception.StatusCode);
+        Assert.Null(await pending.GetAsync(userId));
+    }
+
+    [Fact]
+    public async Task Save_ForAUserWithoutAProfile_Returns404_AndKeepsThePendingName()
+    {
+        var pending = new MemoryPending();
+        var service = NewService(new SequenceGenerator("SomeName"), new MemoryReservations(), new ScriptedRepository(AnonymousNameUpdateResult.ProfileNotFound), pending);
+        var userId = Guid.NewGuid();
+        await service.GenerateAsync(userId);
+
+        var exception = await Assert.ThrowsAsync<AppException>(() => service.SaveAsync(userId));
+
+        Assert.Equal(404, exception.StatusCode);
+        Assert.Equal("SomeName", await pending.GetAsync(userId));
+    }
+
+    [Fact]
+    public async Task Generate_NeverIssuesANameAnotherUserIsPreviewing()
+    {
+        var reservations = new MemoryReservations();
+        var pending = new MemoryPending();
+        var service = NewService(new SequenceGenerator("SharedName", "OtherName"), reservations, new ScriptedRepository(AnonymousNameUpdateResult.Updated), pending);
+
+        var first = await service.GenerateAsync(Guid.NewGuid());
+        var second = await service.GenerateAsync(Guid.NewGuid());
+
+        Assert.Equal("SharedName", first.AnonymousName);
+        Assert.Equal("OtherName", second.AnonymousName);
     }
 
     [Fact]
@@ -146,8 +203,8 @@ public sealed class AnonymousNameUnitTests
         Assert.Equal(10, OperationalSettings.AnonymousNames.RegenerateRateLimitPerMinute);
     }
 
-    private static AnonymousNameService NewService(IDisplayNameGenerator generator, MemoryReservations reservations, IAnonymousNameRepository repository)
-        => new(new AnonymousNameAllocator(generator, new StubUsers(), reservations), repository);
+    private static AnonymousNameService NewService(IDisplayNameGenerator generator, MemoryReservations reservations, IAnonymousNameRepository repository, MemoryPending pending)
+        => new(new AnonymousNameAllocator(generator, new StubUsers(), reservations), repository, pending);
 
     private static bool SplitsIntoThreeWords(string name)
     {
@@ -186,6 +243,31 @@ public sealed class AnonymousNameUnitTests
         {
             Attempted.Add(anonymousName);
             return Task.FromResult(results[Math.Min(Attempted.Count - 1, results.Length - 1)]);
+        }
+    }
+
+    internal sealed class MemoryPending : IPendingAnonymousNames
+    {
+        private readonly Dictionary<Guid, string> _names = [];
+        private readonly object _lock = new();
+
+        public int Count { get { lock (_lock) { return _names.Count; } } }
+
+        public Task SetAsync(Guid userId, string name, TimeSpan ttl, CancellationToken cancellationToken = default)
+        {
+            lock (_lock) { _names[userId] = name; }
+            return Task.CompletedTask;
+        }
+
+        public Task<string?> GetAsync(Guid userId, CancellationToken cancellationToken = default)
+        {
+            lock (_lock) { return Task.FromResult(_names.GetValueOrDefault(userId)); }
+        }
+
+        public Task ClearAsync(Guid userId, CancellationToken cancellationToken = default)
+        {
+            lock (_lock) { _names.Remove(userId); }
+            return Task.CompletedTask;
         }
     }
 
@@ -313,7 +395,7 @@ public sealed class AnonymousNameIntegrationTests
         var reservations = new AnonymousNameUnitTests.MemoryReservations();
 
         await using var context = _fixture.CreateContext();
-        var response = await NewService(context, reservations).RegenerateAsync(mine.Id);
+        var response = await NewService(context, reservations).GenerateAndSaveAsync(mine.Id);
 
         await using var check = _fixture.CreateContext();
         var profiles = await check.Users.AsNoTracking().ToDictionaryAsync(u => u.Id, u => u.AnonymousName);
@@ -333,9 +415,9 @@ public sealed class AnonymousNameIntegrationTests
         await using var context = _fixture.CreateContext();
         // Every candidate is somebody else's name, so every attempt is refused.
         var allocator = new AnonymousNameAllocator(new FixedName(theirs.AnonymousName.ToUpperInvariant()), new UserRepository(context), new AnonymousNameUnitTests.MemoryReservations());
-        var service = new AnonymousNameService(allocator, new AnonymousNameRepository(context));
+        var service = new AnonymousNameService(allocator, new AnonymousNameRepository(context), new AnonymousNameUnitTests.MemoryPending());
 
-        var exception = await Assert.ThrowsAsync<AppException>(() => service.RegenerateAsync(mine.Id));
+        var exception = await Assert.ThrowsAsync<AppException>(() => service.GenerateAndSaveAsync(mine.Id));
 
         Assert.Equal(ApiErrorCodes.AnonymousNameUnavailable, exception.ErrorCode);
         await using var check = _fixture.CreateContext();
@@ -386,7 +468,7 @@ public sealed class AnonymousNameIntegrationTests
         var results = await Task.WhenAll(users.Select(async user =>
         {
             await using var context = _fixture.CreateContext();
-            return (await NewService(context, reservations).RegenerateAsync(user.Id)).AnonymousName;
+            return (await NewService(context, reservations).GenerateAndSaveAsync(user.Id)).AnonymousName;
         }));
 
         Assert.Equal(users.Count, results.Select(n => n.ToLowerInvariant()).Distinct().Count());
@@ -402,7 +484,7 @@ public sealed class AnonymousNameIntegrationTests
         var results = await Task.WhenAll(Enumerable.Range(0, 6).Select(async _ =>
         {
             await using var context = _fixture.CreateContext();
-            return (await NewService(context, reservations).RegenerateAsync(mine.Id)).AnonymousName;
+            return (await NewService(context, reservations).GenerateAndSaveAsync(mine.Id)).AnonymousName;
         }));
 
         await using var check = _fixture.CreateContext();
@@ -412,7 +494,7 @@ public sealed class AnonymousNameIntegrationTests
     }
 
     private AnonymousNameService NewService(YakkuDbContext context, IAnonymousNameReservations reservations)
-        => new(new AnonymousNameAllocator(new DisplayNameGenerator(), new UserRepository(context), reservations), new AnonymousNameRepository(context));
+        => new(new AnonymousNameAllocator(new DisplayNameGenerator(), new UserRepository(context), reservations), new AnonymousNameRepository(context), new AnonymousNameUnitTests.MemoryPending());
 
     private async Task<(User Mine, User Theirs)> AddTwoUsersAsync()
     {
@@ -432,5 +514,15 @@ public sealed class AnonymousNameIntegrationTests
     private sealed class FixedName(string name) : IDisplayNameGenerator
     {
         public string Generate() => name;
+    }
+}
+
+internal static class AnonymousNameServiceTestExtensions
+{
+    /// <summary>The two-step flow end to end: generate a preview, then save it.</summary>
+    public static async Task<Yakku.Application.Users.DTOs.AnonymousNameResponse> GenerateAndSaveAsync(this AnonymousNameService service, Guid userId)
+    {
+        await service.GenerateAsync(userId);
+        return await service.SaveAsync(userId);
     }
 }

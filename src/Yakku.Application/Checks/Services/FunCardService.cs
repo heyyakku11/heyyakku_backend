@@ -13,26 +13,28 @@ using Yakku.Domain.Enums;
 namespace Yakku.Application.Checks.Services
 {
     /// <summary>
-    /// Just-for-fun cards: system-made cards with no live or expiry date. They are stored as checks of kind Fun,
-    /// so making one, sharing it and collecting answers all use the check machinery unchanged.
+    /// Just-for-fun cards: system-made cards with no live or expiry date, kept in their own fun_cards table.
     /// </summary>
     public class FunCardService : IFunCardService
     {
-        private readonly ICheckRepository _repository;
-        private readonly ICheckService _checks;
+        private readonly IFunCardRepository _repository;
+        private readonly IUserFunCardRepository _funCards;
+        private readonly IUserFunCardService _userFunCards;
         private readonly Yakku.Application.SavedCards.Interfaces.ISavedCardRepository _saved;
         private readonly IResponseCache _cache;
         private readonly ResponseCacheOptions _cacheOptions;
 
         public FunCardService(
-            ICheckRepository repository,
-            ICheckService checks,
+            IFunCardRepository repository,
+            IUserFunCardRepository funCards,
+            IUserFunCardService userFunCards,
             Yakku.Application.SavedCards.Interfaces.ISavedCardRepository saved,
             IResponseCache? cache = null,
             IOptions<ResponseCacheOptions>? cacheOptions = null)
         {
             _repository = repository;
-            _checks = checks;
+            _funCards = funCards;
+            _userFunCards = userFunCards;
             _saved = saved;
             _cache = cache ?? new NullResponseCache();
             _cacheOptions = cacheOptions?.Value ?? new ResponseCacheOptions();
@@ -49,7 +51,7 @@ namespace Yakku.Application.Checks.Services
                     var catalog = await LoadCatalogAsync(ct);
                     var used = userId is null
                         ? new HashSet<Guid>()
-                        : (await _repository.GetUserChecksByCheckAsync(userId.Value, ct)).Keys.ToHashSet();
+                        : (await _funCards.GetUserFunCardsByCheckAsync(userId.Value, ct)).Keys.ToHashSet();
                     var saved = await SavedIdsAsync(userId, ct);
 
                     return catalog.Select(card => WithUserFlags(card, used.Contains(card.Id), saved.Contains(card.Id))).ToList();
@@ -112,7 +114,7 @@ namespace Yakku.Application.Checks.Services
             var catalog = await LoadCatalogAsync(cancellationToken);
             var used = userId is null
                 ? new HashSet<Guid>()
-                : (await _repository.GetUserChecksByCheckAsync(userId.Value, cancellationToken)).Keys.ToHashSet();
+                : (await _funCards.GetUserFunCardsByCheckAsync(userId.Value, cancellationToken)).Keys.ToHashSet();
             var saved = await SavedIdsAsync(userId, cancellationToken);
 
             return catalog
@@ -127,7 +129,7 @@ namespace Yakku.Application.Checks.Services
                 _cacheOptions.FunCatalog,
                 async ct =>
                 {
-                    var cards = await _repository.GetFunCardsAsync(activeOnly: true, ct);
+                    var cards = await _repository.GetAllAsync(activeOnly: true, ct);
                     return cards.Select(card => ToResponse(card, used: false, saved: false)).ToList();
                 },
                 cancellationToken);
@@ -140,7 +142,7 @@ namespace Yakku.Application.Checks.Services
             MakeCheckRequest request,
             CancellationToken cancellationToken = default)
         {
-            return _checks.MakeAsync(userId, request, requireFun: true, cancellationToken);
+            return _userFunCards.MakeAsync(userId, request, cancellationToken);
         }
 
         private static FunCardResponse WithUserFlags(FunCardResponse card, bool used, bool saved) => new()
@@ -156,7 +158,7 @@ namespace Yakku.Application.Checks.Services
             Theme = card.Theme
         };
 
-        internal static FunCardResponse ToResponse(Check card, bool used, bool saved = false)
+        internal static FunCardResponse ToResponse(FunCard card, bool used, bool saved = false)
         {
             var theme = CheckThemeMapper.ToResponse(card);
             return new FunCardResponse
@@ -173,7 +175,7 @@ namespace Yakku.Application.Checks.Services
             };
         }
 
-        internal static List<CheckOptionResponse> ToOptions(Check card) =>
+        internal static List<CheckOptionResponse> ToOptions(FunCard card) =>
             card.Options
                 .OrderBy(option => option.SortOrder)
                 .Select(option => new CheckOptionResponse { Id = option.Id, Text = option.Text })
@@ -183,14 +185,14 @@ namespace Yakku.Application.Checks.Services
     /// <summary>Admin management of just-for-fun cards. The look always comes from the just-for-fun theme.</summary>
     public class AdminFunCardService : IAdminFunCardService
     {
-        private readonly ICheckRepository _repository;
+        private readonly IFunCardRepository _repository;
         private readonly ICheckThemeRepository _themes;
         private readonly IValidator<SaveFunCardRequest> _validator;
         private readonly IValidator<CreateCheckThemeRequest> _themeValidator;
         private readonly IResponseCache _cache;
 
         public AdminFunCardService(
-            ICheckRepository repository,
+            IFunCardRepository repository,
             ICheckThemeRepository themes,
             IValidator<SaveFunCardRequest> validator,
             IValidator<CreateCheckThemeRequest> themeValidator,
@@ -235,7 +237,7 @@ namespace Yakku.Application.Checks.Services
         public async Task<List<AdminFunCardGroupResponse>> ListAsync(CancellationToken cancellationToken = default)
         {
             var themes = await _themes.GetByKindAsync(CardThemeKind.Fun, cancellationToken);
-            var cards = await _repository.GetFunCardsAsync(activeOnly: false, cancellationToken);
+            var cards = await _repository.GetAllAsync(activeOnly: false, cancellationToken);
 
             // A preview per type; the full list of one type is GetByTypeAsync ("see all").
             return themes.Select(theme => ToGroup(theme, cards, FunCardLimits.PreviewPerType)).ToList();
@@ -249,11 +251,11 @@ namespace Yakku.Application.Checks.Services
             var theme = themes.FirstOrDefault(t => t.Id == funCardTypeId)
                 ?? throw new AppException(404, ApiErrorCodes.NotFound, "Fun card type not found.");
 
-            var cards = await _repository.GetFunCardsAsync(activeOnly: false, cancellationToken);
+            var cards = await _repository.GetAllAsync(activeOnly: false, cancellationToken);
             return ToGroup(theme, cards);
         }
 
-        private static AdminFunCardGroupResponse ToGroup(CardTheme theme, IEnumerable<Check> allCards, int? limit = null)
+        private static AdminFunCardGroupResponse ToGroup(CardTheme theme, IEnumerable<FunCard> allCards, int? limit = null)
         {
             var cards = allCards.Where(card => card.CardThemeId == theme.Id).ToList();
             var shown = limit is null ? cards : cards.Take(limit.Value).ToList();
@@ -289,18 +291,18 @@ namespace Yakku.Application.Checks.Services
             var theme = themes.FirstOrDefault(t => t.Id == request.FunCardTypeId)
                 ?? throw new AppException(400, ApiErrorCodes.ValidationError, "Unknown fun card type.", "funCardTypeId");
 
-            var card = Check.CreateFun(
+            var card = FunCard.Create(
                 theme.Name,
                 request.Question.Trim(),
                 request.Options.Select(option => option.Trim()),
                 theme.Id);
             if (!request.IsActive)
             {
-                card.Update(null, card.Title, card.Question, false);
+                card.Update(card.Title, card.Question, false);
             }
 
-            await _repository.AddCheckAsync(card, cancellationToken);
-            await _repository.SaveChecksAsync(cancellationToken);
+            await _repository.AddAsync(card, cancellationToken);
+            await _repository.SaveAsync(cancellationToken);
             await _cache.RemoveManyAsync(ResponseCacheKeys.AfterFunThemeChange(), cancellationToken);
 
             return new AdminFunCardCreatedResponse
@@ -314,7 +316,7 @@ namespace Yakku.Application.Checks.Services
         public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
         {
             var card = await _repository.GetForUpdateAsync(id, cancellationToken);
-            if (card is null || !card.IsFun)
+            if (card is null)
             {
                 throw CheckExceptions.NotFound();
             }
@@ -334,7 +336,7 @@ namespace Yakku.Application.Checks.Services
         };
 
 
-        private static AdminFunCardResponse ToResponse(Check card) => new()
+        private static AdminFunCardResponse ToResponse(FunCard card) => new()
         {
             Id = card.Id,
             Title = card.Title,

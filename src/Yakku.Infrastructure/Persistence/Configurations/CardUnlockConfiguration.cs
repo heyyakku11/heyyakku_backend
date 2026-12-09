@@ -15,7 +15,7 @@ namespace Yakku.Infrastructure.Persistence.Configurations
                     "\"source\" IN ('PLAN', 'PURCHASE')");
                 table.HasCheckConstraint(
                     "CK_card_unlocks_content_type",
-                    "\"content_type\" IN ('POLL', 'CHECK')");
+                    "\"content_type\" IN ('POLL', 'CHECK', 'FUNCARD')");
             });
             builder.HasKey(x => x.Id);
 

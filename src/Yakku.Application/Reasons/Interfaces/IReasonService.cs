@@ -15,5 +15,8 @@ namespace Yakku.Application.Reasons.Interfaces
         Task<ReasonReportResponse> ReportPollReasonAsync(Guid pollId, Guid ownerId, Guid reasonId, ReportReasonRequest? request, CancellationToken cancellationToken = default);
 
         Task<ReasonReportResponse> ReportCheckReasonAsync(Guid userCheckId, Guid ownerId, Guid reasonId, ReportReasonRequest? request, CancellationToken cancellationToken = default);
+        Task<ReasonListResponse> GetFunCardOptionReasonsAsync(Guid userFunCardId, Guid ownerId, Guid optionId, CancellationToken cancellationToken = default);
+        Task<CustomAnswerListResponse> GetFunCardCustomAnswersAsync(Guid userFunCardId, Guid ownerId, CancellationToken cancellationToken = default);
+        Task<ReasonReportResponse> ReportFunCardReasonAsync(Guid userFunCardId, Guid ownerId, Guid reasonId, ReportReasonRequest? request, CancellationToken cancellationToken = default);
     }
 }

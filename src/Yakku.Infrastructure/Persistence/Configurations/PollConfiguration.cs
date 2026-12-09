@@ -8,6 +8,8 @@ namespace Yakku.Infrastructure.Persistence.Configurations
 {
     internal class PollConfiguration : IEntityTypeConfiguration<Poll>
     {
+        internal const string IdempotencyIndexName = "IX_polls_creator_id_idempotency_key";
+
         public void Configure(EntityTypeBuilder<Poll> builder)
         {
             builder.ToTable("polls", table =>
@@ -38,6 +40,19 @@ namespace Yakku.Infrastructure.Persistence.Configurations
                 .HasColumnName("share_code")
                 .HasMaxLength(ShareCodeGenerator.MaxLength)
                 .IsRequired();
+
+            builder.Property(x => x.IdempotencyKey)
+                .HasColumnName("idempotency_key")
+                .HasMaxLength(128);
+
+            builder.Property(x => x.RequestHash)
+                .HasColumnName("request_hash")
+                .HasMaxLength(64);
+
+            builder.HasIndex(x => new { x.CreatorId, x.IdempotencyKey })
+                .IsUnique()
+                .HasFilter("\"idempotency_key\" IS NOT NULL")
+                .HasDatabaseName(IdempotencyIndexName);
 
             builder.HasIndex(x => x.ShareCode)
                 .IsUnique()

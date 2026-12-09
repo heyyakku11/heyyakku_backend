@@ -1,8 +1,8 @@
 namespace Yakku.Domain.Entities
 {
     /// <summary>
-    /// A system-made check scheduled by an admin. Weekly checks have a <see cref="LiveWeekStart"/>;
-    /// just-for-fun cards leave it null. Visual look comes from <see cref="CardTheme"/>.
+    /// A system-made weekly check scheduled by an admin: it has a <see cref="LiveWeekStart"/>. Just-for-fun cards are
+    /// <see cref="FunCard"/>s in their own table. Visual look comes from <see cref="CardTheme"/>.
     /// </summary>
     public class Check
     {
@@ -11,8 +11,8 @@ namespace Yakku.Domain.Entities
 
         public Guid Id { get; private set; }
 
-        /// <summary>The Monday (UTC) of the week a weekly check goes live. Null for just-for-fun cards.</summary>
-        public DateOnly? LiveWeekStart { get; private set; }
+        /// <summary>The Monday (UTC) of the week a weekly check goes live. </summary>
+        public DateOnly LiveWeekStart { get; private set; }
 
         public string Title { get; private set; } = string.Empty;
         public string Question { get; private set; } = string.Empty;
@@ -27,10 +27,6 @@ namespace Yakku.Domain.Entities
 
         public List<CheckOption> Options { get; private set; } = new();
         public List<UserCheck> UserChecks { get; private set; } = new();
-
-        /// <summary>True when this check has no live week (just-for-fun).</summary>
-        public bool IsFun => LiveWeekStart is null;
-
         private Check()
         {
         }
@@ -57,32 +53,8 @@ namespace Yakku.Domain.Entities
             check.ReplaceOptions(options);
             return check;
         }
-
-        /// <summary>A "just for fun" card: no live week, available while active.</summary>
-        public static Check CreateFun(
-            string title,
-            string question,
-            IEnumerable<string> options,
-            Guid cardThemeId)
-        {
-            var now = DateTime.UtcNow;
-            var check = new Check
-            {
-                Id = Guid.NewGuid(),
-                LiveWeekStart = null,
-                Title = title,
-                Question = question,
-                IsActive = true,
-                CardThemeId = cardThemeId,
-                CreatedAt = now,
-                UpdatedAt = now
-            };
-            check.ReplaceOptions(options);
-            return check;
-        }
-
         public void Update(
-            DateOnly? liveWeekStart,
+            DateOnly liveWeekStart,
             string title,
             string question,
             bool isActive)

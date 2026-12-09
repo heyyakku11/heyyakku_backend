@@ -89,6 +89,11 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                 var vote = await _context.PollVotes.FirstOrDefaultAsync(item => item.Id == report.VoteId, cancellationToken);
                 vote?.RemoveReason();
             }
+            else if (report.ContentType == ShareContentType.FunCard)
+            {
+                var vote = await _context.UserFunCardVotes.FirstOrDefaultAsync(item => item.Id == report.VoteId, cancellationToken);
+                vote?.RemoveReason();
+            }
             else
             {
                 var vote = await _context.UserCheckVotes.FirstOrDefaultAsync(item => item.Id == report.VoteId, cancellationToken);

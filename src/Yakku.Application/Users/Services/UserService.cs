@@ -22,6 +22,7 @@ namespace Yakku.Application.Users.Services
         private readonly IUserRepository _userRepository;
         private readonly IPollRepository _pollRepository;
         private readonly ICheckRepository _checkRepository;
+        private readonly IUserFunCardRepository _funCardRepository;
         private readonly IVoteRepository _voteRepository;
         private readonly IUserStatsRepository _stats;
         private readonly IStreakService _streaks;
@@ -34,6 +35,7 @@ namespace Yakku.Application.Users.Services
             IUserRepository userRepository,
             IPollRepository pollRepository,
             ICheckRepository checkRepository,
+            IUserFunCardRepository funCardRepository,
             IVoteRepository voteRepository,
             IUserStatsRepository stats,
             IStreakService streaks,
@@ -45,6 +47,7 @@ namespace Yakku.Application.Users.Services
             _userRepository = userRepository;
             _pollRepository = pollRepository;
             _checkRepository = checkRepository;
+            _funCardRepository = funCardRepository;
             _voteRepository = voteRepository;
             _stats = stats;
             _streaks = streaks;
@@ -138,9 +141,17 @@ namespace Yakku.Application.Users.Services
                 take,
                 cancellationToken);
 
+            var funCards = await _funCardRepository.GetUserFunCardsPageAsync(
+                userId,
+                decoded?.CreatedAt,
+                decoded?.Id,
+                take,
+                cancellationToken);
+
             var merged = polls
-                .Select(poll => (poll.CreatedAt, poll.Id, Poll: poll, Check: (Yakku.Domain.Entities.UserCheck?)null))
-                .Concat(checks.Select(check => (check.CreatedAt, check.Id, Poll: (Yakku.Domain.Entities.Poll?)null, Check: (Yakku.Domain.Entities.UserCheck?)check)))
+                .Select(poll => (poll.CreatedAt, poll.Id, Poll: poll, Check: (Yakku.Domain.Entities.UserCheck?)null, Fun: (Yakku.Domain.Entities.UserFunCard?)null))
+                .Concat(checks.Select(check => (check.CreatedAt, check.Id, Poll: (Yakku.Domain.Entities.Poll?)null, Check: (Yakku.Domain.Entities.UserCheck?)check, Fun: (Yakku.Domain.Entities.UserFunCard?)null)))
+                .Concat(funCards.Select(card => (card.CreatedAt, card.Id, Poll: (Yakku.Domain.Entities.Poll?)null, Check: (Yakku.Domain.Entities.UserCheck?)null, Fun: (Yakku.Domain.Entities.UserFunCard?)card)))
                 .OrderByDescending(entry => entry.CreatedAt)
                 .ThenByDescending(entry => entry.Id)
                 .Take(take)
@@ -152,10 +163,14 @@ namespace Yakku.Application.Users.Services
             var checkIds = page.Where(entry => entry.Check is not null).Select(entry => entry.Id).ToArray();
             var pollCounts = await _pollRepository.GetVoteSummariesAsync(pollIds, cancellationToken);
             var checkCounts = await _checkRepository.GetVoteCountsAsync(checkIds, cancellationToken);
+            var funIds = page.Where(entry => entry.Fun is not null).Select(entry => entry.Id).ToArray();
+            var funCounts = await _funCardRepository.GetVoteCountsAsync(funIds, cancellationToken);
             var items = page
                 .Select(entry => entry.Poll is { } poll
                     ? poll.ToUserPollResponse(pollCounts.GetValueOrDefault(poll.Id) ?? PollVoteCountSnapshot.Empty)
-                    : entry.Check!.ToUserAskResponse(
+                    : entry.Fun is { } fun
+                        ? fun.ToUserAskResponse(funCounts.GetValueOrDefault(fun.Id) ?? PollVoteCountSnapshot.Empty)
+                        : entry.Check!.ToUserAskResponse(
                         checkCounts.GetValueOrDefault(entry.Check!.Id) ?? PollVoteCountSnapshot.Empty))
                 .ToList();
 

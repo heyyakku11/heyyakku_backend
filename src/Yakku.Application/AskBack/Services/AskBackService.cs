@@ -1042,7 +1042,8 @@ namespace Yakku.Application.AskBack.Services
         private static string SourceLabel(ShareContentType contentType) =>
             contentType switch
             {
-                ShareContentType.Check => "Mirror Check",
+                ShareContentType.Check => "check",
+                ShareContentType.FunCard => "fun card",
                 ShareContentType.Poll => "poll",
                 ShareContentType.Personality => "personality card",
                 _ => contentType.ToString().ToLowerInvariant()

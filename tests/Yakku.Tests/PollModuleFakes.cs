@@ -135,6 +135,36 @@ internal sealed class InMemoryPollRepository : IPollRepository
         return Task.CompletedTask;
     }
 
+    public Task<Poll?> FindByIdempotencyKeyAsync(Guid creatorId, string idempotencyKey, CancellationToken cancellationToken = default)
+    {
+        return Task.FromResult(_polls.FirstOrDefault(poll => poll.CreatorId == creatorId && poll.IdempotencyKey == idempotencyKey));
+    }
+
+    public bool IsIdempotencyKeyViolation(Exception exception) => false;
+
+    public Task<bool> TryUpsertOwnerAnswerAsync(Guid pollId, Guid ownerId, Guid? pollOptionId, string? customAnswer, string? reason, CancellationToken cancellationToken = default)
+    {
+        var poll = _polls.FirstOrDefault(item => item.Id == pollId && item.CreatorId == ownerId);
+        if (poll is null || !poll.IsEditable)
+        {
+            return Task.FromResult(false);
+        }
+
+        var existing = _votes.FirstOrDefault(vote => vote.PollId == pollId && vote.VoterId == ownerId);
+        if (existing is not null)
+        {
+            existing.ReplaceAnswer(pollOptionId, customAnswer, reason);
+        }
+        else
+        {
+            _votes.Add(pollOptionId is { } optionId
+                ? PollVote.ForOption(ownerId, pollId, optionId, reason)
+                : PollVote.ForCustomAnswer(ownerId, pollId, customAnswer!, reason));
+        }
+
+        return Task.FromResult(true);
+    }
+
     public Task<Poll?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
     {
         return Task.FromResult(_polls.FirstOrDefault(poll => poll.Id == id));
@@ -157,7 +187,7 @@ internal sealed class InMemoryPollRepository : IPollRepository
 
     public Task<int> TryMarkActiveAsync(Guid pollId, Guid creatorId, CancellationToken cancellationToken = default)
     {
-        var poll = _polls.FirstOrDefault(item => item.Id == pollId && item.CreatorId == creatorId && item.Status == PollStatus.Draft);
+        var poll = _polls.FirstOrDefault(item => item.Id == pollId && item.CreatorId == creatorId && item.Status == CardStatus.Draft);
         if (poll is null)
         {
             return Task.FromResult(0);

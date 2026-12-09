@@ -5,6 +5,7 @@ using Yakku.Application.Checks.Interfaces;
 using Yakku.Application.Polls;
 using Yakku.Application.Votes;
 using Yakku.Domain.Entities;
+using Yakku.Domain.Enums;
 
 namespace Yakku.Infrastructure.Persistence.Repositories
 {
@@ -34,40 +35,21 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                 .ToListAsync(cancellationToken);
         }
 
-        public Task<List<Check>> GetFunCardsAsync(bool activeOnly, CancellationToken cancellationToken = default)
-        {
-            var query = _context.Checks
-                .AsNoTracking()
-                .Include(check => check.Options)
-                .Where(check => check.LiveWeekStart == null);
-            if (activeOnly)
-            {
-                query = query.Where(check => check.IsActive);
-            }
-
-            return query
-                .OrderBy(check => check.CreatedAt)
-                .ThenBy(check => check.Id)
-                .ToListAsync(cancellationToken);
-        }
-
         public Task<Check?> GetLiveByIdAsync(Guid id, DateOnly throughWeek, CancellationToken cancellationToken = default)
         {
             return _context.Checks
                 .AsNoTracking()
                 .Include(check => check.Options)
                 .FirstOrDefaultAsync(
-                    check => check.Id == id && check.IsActive
-                        && (check.LiveWeekStart == null || check.LiveWeekStart <= throughWeek),
+                    check => check.Id == id && check.IsActive && check.LiveWeekStart <= throughWeek,
                     cancellationToken);
         }
 
         public Task<List<Check>> GetAllAsync(DateOnly? weekStart, CancellationToken cancellationToken = default)
         {
-            var query = _context.Checks
+            IQueryable<Check> query = _context.Checks
                 .AsNoTracking()
-                .Include(check => check.Options)
-                .Where(check => check.LiveWeekStart != null);
+                .Include(check => check.Options);
             if (weekStart is not null)
             {
                 query = query.Where(check => check.LiveWeekStart == weekStart);
@@ -87,9 +69,9 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                 .FirstOrDefaultAsync(check => check.Id == id, cancellationToken);
         }
 
-        public Task<bool> HasUserChecksAsync(Guid checkId, CancellationToken cancellationToken = default)
+        public async Task<bool> HasUserChecksAsync(Guid checkId, CancellationToken cancellationToken = default)
         {
-            return _context.UserChecks.AnyAsync(item => item.CheckId == checkId, cancellationToken);
+            return await _context.UserChecks.AnyAsync(item => item.CheckId == checkId, cancellationToken);
         }
 
         public async Task AddCheckAsync(Check check, CancellationToken cancellationToken = default)
@@ -307,6 +289,52 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             _context.Entry(registry).State = EntityState.Detached;
             _context.Entry(vote).State = EntityState.Detached;
             _context.Entry(userCheck).State = EntityState.Detached;
+        }
+
+        public Task<UserCheckVote?> GetOwnerVoteForUpdateAsync(
+            Guid userCheckId,
+            Guid ownerId,
+            CancellationToken cancellationToken = default)
+        {
+            return _context.UserCheckVotes
+                .FirstOrDefaultAsync(
+                    vote => vote.UserCheckId == userCheckId && vote.VoterId == ownerId,
+                    cancellationToken);
+        }
+
+        public async Task<bool> TryActivateAsync(Guid userCheckId, DateTime utcNow, CancellationToken cancellationToken = default)
+        {
+            var expiresAt = utcNow + UserCheck.MadeCardLifetime;
+            var changed = await _context.UserChecks
+                .Where(item => item.Id == userCheckId
+                    && item.Status == CardStatus.Draft)
+                .ExecuteUpdateAsync(
+                    set => set
+                        .SetProperty(item => item.Status, CardStatus.Active)
+                        .SetProperty(item => item.ExpiresAt, expiresAt),
+                    cancellationToken);
+            return changed > 0;
+        }
+
+        public async Task<bool> TryReplaceOwnerAnswerAsync(UserCheckVote vote, CancellationToken cancellationToken = default)
+        {
+            // FOR SHARE blocks a concurrent activation (the owner sharing) until this edit commits, and the row only
+            // matches while the card is still editable (draft 0, created 4, registered 5).
+            await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+            var cardId = vote.UserCheckId;
+            var stillEditable = await _context.Database
+                .SqlQuery<int>($"SELECT 1 AS \"Value\" FROM user_checks WHERE id = {cardId} AND status = 0 FOR SHARE")
+                .AnyAsync(cancellationToken);
+            if (!stillEditable)
+            {
+                await transaction.RollbackAsync(CancellationToken.None);
+                _context.Entry(vote).State = EntityState.Detached;
+                return false;
+            }
+
+            await _context.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return true;
         }
 
         public async Task AddVoteAsync(UserCheckVote vote, CancellationToken cancellationToken = default)

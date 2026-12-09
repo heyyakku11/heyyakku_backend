@@ -57,6 +57,34 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                 .ExecuteDeleteAsync(cancellationToken);
         }
 
+        public async Task<Poll?> FindByIdempotencyKeyAsync(
+            Guid creatorId,
+            string idempotencyKey,
+            CancellationToken cancellationToken = default)
+        {
+            return await _context.Polls
+                .Include(poll => poll.Options)
+                .Include(poll => poll.Media)
+                .FirstOrDefaultAsync(
+                    poll => poll.CreatorId == creatorId && poll.IdempotencyKey == idempotencyKey,
+                    cancellationToken);
+        }
+
+        public bool IsIdempotencyKeyViolation(Exception exception)
+        {
+            for (var current = exception; current is not null; current = current.InnerException)
+            {
+                if (current is Npgsql.PostgresException postgres
+                    && postgres.SqlState == Npgsql.PostgresErrorCodes.UniqueViolation
+                    && postgres.ConstraintName == Configurations.PollConfiguration.IdempotencyIndexName)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         public async Task<Poll?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
         {
             return await _context.Polls
@@ -235,6 +263,47 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                     new Dictionary<Guid, int>(),
                     new Dictionary<Guid, int>(),
                     row.OtherVotes));
+        }
+
+        public async Task<bool> TryUpsertOwnerAnswerAsync(
+            Guid pollId,
+            Guid ownerId,
+            Guid? pollOptionId,
+            string? customAnswer,
+            string? reason,
+            CancellationToken cancellationToken = default)
+        {
+            await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+
+            // FOR SHARE keeps the poll from turning Active (the owner sharing it) until this commits; the row only
+            // matches while the poll is still editable. Status is stored as text, uppercase.
+            var editable = await _context.Database
+                .SqlQuery<int>($"SELECT 1 AS \"Value\" FROM polls WHERE id = {pollId} AND created_by = {ownerId} AND status = 'DRAFT' FOR SHARE")
+                .AnyAsync(cancellationToken);
+            if (!editable)
+            {
+                await transaction.RollbackAsync(CancellationToken.None);
+                return false;
+            }
+
+            var existing = await _context.PollVotes
+                .FirstOrDefaultAsync(vote => vote.PollId == pollId && vote.VoterId == ownerId, cancellationToken);
+            if (existing is not null)
+            {
+                existing.ReplaceAnswer(pollOptionId, customAnswer, reason);
+            }
+            else
+            {
+                await _context.PollVotes.AddAsync(
+                    pollOptionId is { } optionId
+                        ? PollVote.ForOption(ownerId, pollId, optionId, reason)
+                        : PollVote.ForCustomAnswer(ownerId, pollId, customAnswer!, reason),
+                    cancellationToken);
+            }
+
+            await _context.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return true;
         }
 
         public async Task<int> TryMarkActiveAsync(

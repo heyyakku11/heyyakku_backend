@@ -59,6 +59,7 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                 await _context.UserCheckVotes
                     .Where(vote => vote.VoterId == userId)
                     .ExecuteDeleteAsync(cancellationToken);
+await _context.UserFunCardVotes                    .Where(vote => vote.VoterId == userId)                    .ExecuteDeleteAsync(cancellationToken);
 
                 // Personality votes this user cast: keep each card's counter equal to its remaining votes, then
                 // remove them (their trait rows cascade). The user's own card cascades with the user below.

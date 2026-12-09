@@ -43,8 +43,12 @@ namespace Yakku.Infrastructure.Persistence
         public DbSet<Check> Checks => Set<Check>();
         public DbSet<CardTheme> CardThemes => Set<CardTheme>();
         public DbSet<CheckOption> CheckOptions => Set<CheckOption>();
+        public DbSet<FunCard> FunCards => Set<FunCard>();
+        public DbSet<FunCardOption> FunCardOptions => Set<FunCardOption>();
         public DbSet<UserCheck> UserChecks => Set<UserCheck>();
         public DbSet<UserCheckVote> UserCheckVotes => Set<UserCheckVote>();
+        public DbSet<UserFunCard> UserFunCards => Set<UserFunCard>();
+        public DbSet<UserFunCardVote> UserFunCardVotes => Set<UserFunCardVote>();
         public DbSet<ShareCode> ShareCodes => Set<ShareCode>();
         public DbSet<CardShare> CardShares => Set<CardShare>();
         public DbSet<ReasonReport> ReasonReports => Set<ReasonReport>();

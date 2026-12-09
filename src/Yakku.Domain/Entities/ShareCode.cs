@@ -13,6 +13,7 @@ namespace Yakku.Domain.Entities
         public ShareContentType ContentType { get; private set; }
         public Guid? PollId { get; private set; }
         public Guid? UserCheckId { get; private set; }
+        public Guid? UserFunCardId { get; private set; }
         public Guid? PersonalityCardId { get; private set; }
         public DateTime CreatedAt { get; private set; }
 
@@ -38,6 +39,17 @@ namespace Yakku.Domain.Entities
                 Code = card.ShareCode,
                 ContentType = ShareContentType.Personality,
                 PersonalityCardId = card.Id,
+                CreatedAt = DateTime.UtcNow
+            };
+        }
+
+        public static ShareCode ForFunCard(UserFunCard card)
+        {
+            return new ShareCode
+            {
+                Code = card.ShareCode,
+                ContentType = ShareContentType.FunCard,
+                UserFunCardId = card.Id,
                 CreatedAt = DateTime.UtcNow
             };
         }

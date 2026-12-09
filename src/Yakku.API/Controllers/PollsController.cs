@@ -39,13 +39,14 @@ namespace Yakku.API.Controllers
 
         [HttpPost]
         [EndpointSummary("Create Poll")]
-        [EndpointDescription("Creates an active poll owned by the signed-in user. Send a question, 2 to 3 options and a content type (question, image, video or audio). Image, video and audio polls require a completed media upload (mediaUploadSessionId). The response includes the poll's shareCode for the universal share link. Returns 201.")]
+        [EndpointDescription("Creates an active poll owned by the signed-in user. Send a question, 2 to 3 options and a content type (question, image, video or audio). Image, video and audio polls require a completed media upload (mediaUploadSessionId). The response includes the poll's shareCode for the universal share link. Returns 201. Send an optional Idempotency-Key header (1 to 128 chars: letters, digits and . _ - : /; use a new unique value per create attempt and reuse it when retrying): repeating the same key with the same body returns the original poll (also 201) without creating another, and reusing the key with a different body returns 409.")]
         [ProducesResponseType(typeof(ApiResponse<PollResponse>), StatusCodes.Status201Created)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
         public async Task<IActionResult> Create(
             [FromBody] CreatePollRequest request,
+            [FromHeader(Name = "Idempotency-Key")] string? idempotencyKey,
             CancellationToken cancellationToken)
         {
             try
@@ -53,6 +54,7 @@ namespace Yakku.API.Controllers
                 var result = await _pollService.CreateAsync(
                     request,
                     User.GetRequiredUserId(),
+                    idempotencyKey,
                     cancellationToken);
                 return StatusCode(
                     StatusCodes.Status201Created,
@@ -116,6 +118,55 @@ namespace Yakku.API.Controllers
                 cancellationToken);
 
             return Ok(ApiResponse.Ok(poll, "Poll retrieved successfully"));
+        }
+
+        [HttpPatch("{id:guid}")]
+        [EndpointSummary("Edit Poll")]
+        [EndpointDescription("Edits a poll the signed-in user owns while it has not been shared yet (status draft). Any of question, options (2 to 3), expiresAt and mediaUploadSessionId may be sent; omitted fields keep their value, and mediaUploadSessionId null removes the media. Once the owner shares the poll it becomes active and can no longer be edited (409). Returns 404 when the poll does not exist or is not yours.")]
+        [ProducesResponseType(typeof(ApiResponse<PollResponse>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
+        public async Task<IActionResult> Edit(Guid id, [FromBody] UpdatePollRequest request, CancellationToken cancellationToken)
+        {
+            try
+            {
+                var poll = await _pollService.UpdateAsync(id, request, User.GetRequiredUserId(), cancellationToken);
+                return Ok(ApiResponse.Ok(poll, "Poll updated successfully"));
+            }
+            catch (ValidationException ex)
+            {
+                return ApiExceptionResults.From(HttpContext, ex);
+            }
+            catch (AppException ex)
+            {
+                return ApiExceptionResults.From(HttpContext, ex);
+            }
+        }
+
+        [HttpPatch("{id:guid}/my-answer")]
+        [EndpointSummary("Edit My Answer On My Poll")]
+        [EndpointDescription("Sets or changes the owner's own answer to their poll (exactly one of pollOptionId or customAnswer, plus an optional reason) while the poll has not been shared yet. After the owner shares it the poll is active and the answer is locked (409). Returns 404 when the poll does not exist or is not yours.")]
+        [ProducesResponseType(typeof(ApiResponse<PollResponse>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
+        public async Task<IActionResult> EditMyAnswer(Guid id, [FromBody] Yakku.Application.Votes.DTOs.CastVoteRequest request, CancellationToken cancellationToken)
+        {
+            try
+            {
+                var poll = await _pollService.EditMyAnswerAsync(id, User.GetRequiredUserId(), request, cancellationToken);
+                return Ok(ApiResponse.Ok(poll, "Answer updated successfully"));
+            }
+            catch (ValidationException ex)
+            {
+                return ApiExceptionResults.From(HttpContext, ex);
+            }
+            catch (AppException ex)
+            {
+                return ApiExceptionResults.From(HttpContext, ex);
+            }
         }
 
         [HttpPost("{id:guid}/close")]

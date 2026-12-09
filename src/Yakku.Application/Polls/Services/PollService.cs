@@ -58,6 +58,7 @@ namespace Yakku.Application.Polls.Services
         public Task<PollResponse> CreateAsync(
             CreatePollRequest request,
             Guid creatorId,
+            string? idempotencyKey = null,
             CancellationToken cancellationToken = default)
         {
             return AuditedAsync(
@@ -65,17 +66,74 @@ namespace Yakku.Application.Polls.Services
                 null,
                 creatorId,
                 null,
-                CardStatus.Active,
-                () => CreateCoreAsync(request, creatorId, cancellationToken),
+                CardStatus.Draft,
+                () => CreateCoreAsync(request, creatorId, idempotencyKey, cancellationToken),
                 response => response.Id);
+        }
+
+        private const int MaxIdempotencyKeyLength = 128;
+
+        private static bool IsIdempotencyKeyChar(char c) =>
+            char.IsAsciiLetterOrDigit(c) || c is '.' or '_' or '-' or ':' or '/';
+
+        /// <summary>SHA-256 (hex) of the parts of a create request that define the poll, so a retry matches and a different request does not.</summary>
+        private static string HashCreateRequest(CreatePollRequest request)
+        {
+            var options = request.Options
+                .Select((option, index) => $"{option.DisplayOrder?.ToString() ?? (index + 1).ToString()}:{option.Text?.Trim()}");
+            var canonical = string.Join(
+                "\n",
+                request.Question?.Trim(),
+                request.ContentType?.Trim().ToLowerInvariant(),
+                request.ExpiresAt is null ? "" : ToUtc(request.ExpiresAt)?.ToString("O"),
+                request.MediaUploadSessionId?.ToString("N") ?? "",
+                string.Join("|", options));
+            return Convert.ToHexString(global::System.Security.Cryptography.SHA256.HashData(global::System.Text.Encoding.UTF8.GetBytes(canonical)));
+        }
+
+        /// <summary>The poll an earlier request with the same key made, or 409 when this request differs from that one.</summary>
+        private async Task<PollResponse> ReplayAsync(
+            PollEntity existing,
+            string requestHash,
+            Guid creatorId,
+            CancellationToken cancellationToken)
+        {
+            if (!string.Equals(existing.RequestHash, requestHash, StringComparison.Ordinal))
+            {
+                throw Conflict("This Idempotency-Key was already used with a different request.");
+            }
+
+            return await ToResponseAsync(existing, creatorId, cancellationToken);
         }
 
         private async Task<PollResponse> CreateCoreAsync(
             CreatePollRequest request,
             Guid creatorId,
+            string? idempotencyKey,
             CancellationToken cancellationToken)
         {
             await _createValidator.ValidateAndThrowAsync(request, cancellationToken);
+
+            string? requestHash = null;
+            if (idempotencyKey is not null)
+            {
+                idempotencyKey = idempotencyKey.Trim();
+                if (idempotencyKey.Length is 0 or > MaxIdempotencyKeyLength
+                    || !idempotencyKey.All(IsIdempotencyKeyChar))
+                {
+                    throw Validation("Idempotency-Key must be 1 to 128 characters: letters, digits, and . _ - : / only.");
+                }
+
+                requestHash = HashCreateRequest(request);
+
+                // A retry (same creator, same key) gets the original poll back, before anything else is checked: its
+                // media session is already attached, so the normal checks below would reject the replay.
+                var existing = await _pollRepository.FindByIdempotencyKeyAsync(creatorId, idempotencyKey, cancellationToken);
+                if (existing is not null)
+                {
+                    return await ReplayAsync(existing, requestHash, creatorId, cancellationToken);
+                }
+            }
 
             var contentType = Enum.Parse<PollContentType>(request.ContentType.Trim(), ignoreCase: true);
             MediaUploadSession? session = null;
@@ -137,6 +195,11 @@ namespace Yakku.Application.Polls.Services
                 contentType,
                 ToUtc(request.ExpiresAt));
 
+            if (idempotencyKey is not null)
+            {
+                poll.SetIdempotency(idempotencyKey, requestHash!);
+            }
+
             var useClientOrder = request.Options.All(option => option.DisplayOrder is > 0);
             for (var i = 0; i < request.Options.Count; i++)
             {
@@ -144,32 +207,42 @@ namespace Yakku.Application.Polls.Services
                 poll.AddTextOption(request.Options[i].Text!.Trim(), order);
             }
 
-            await _pollRepository.ExecuteInTransactionAsync(async transactionToken =>
+            try
             {
-                await _pollRepository.AddAsync(poll, transactionToken);
-                await _pollRepository.SaveChangesAsync(transactionToken);
-
-                if (session is not null)
+                await _pollRepository.ExecuteInTransactionAsync(async transactionToken =>
                 {
-                    var attached = await _sessions.TryMarkAttachedAsync(
-                        session.Id,
-                        creatorId,
-                        poll.Id,
-                        transactionToken);
-                    if (!attached)
+                    await _pollRepository.AddAsync(poll, transactionToken);
+                    await _pollRepository.SaveChangesAsync(transactionToken);
+    
+                    if (session is not null)
                     {
-                        throw Conflict("This upload can no longer be attached.");
+                        var attached = await _sessions.TryMarkAttachedAsync(
+                            session.Id,
+                            creatorId,
+                            poll.Id,
+                            transactionToken);
+                        if (!attached)
+                        {
+                            throw Conflict("This upload can no longer be attached.");
+                        }
+    
+                        poll.AttachMedia(CreateMedia(poll.Id, session));
                     }
-
-                    poll.AttachMedia(CreateMedia(poll.Id, session));
-                }
-
-                poll.MarkPublished();
-                await _pollRepository.SaveChangesAsync(transactionToken);
-
-                // Same transaction as the poll: a failed or rolled-back creation can never earn streak credit.
-                await _streaks.RecordAsync(creatorId, StreakActivity.PollCreated, poll.CreatedAt, transactionToken);
-            }, cancellationToken);
+    
+                    await _pollRepository.SaveChangesAsync(transactionToken);
+    
+                    // Same transaction as the poll: a failed or rolled-back creation can never earn streak credit.
+                    await _streaks.RecordAsync(creatorId, StreakActivity.PollCreated, poll.CreatedAt, transactionToken);
+                }, cancellationToken);
+            }
+            catch (Exception exception) when (idempotencyKey is not null && _pollRepository.IsIdempotencyKeyViolation(exception))
+            {
+                // Two requests with the same key raced and the other one committed first: it rolled this one back (including
+                // the streak credit), so replay the winner.
+                var winner = await _pollRepository.FindByIdempotencyKeyAsync(creatorId, idempotencyKey, cancellationToken)
+                    ?? throw Conflict("A poll with this Idempotency-Key is being created. Please retry.");
+                return await ReplayAsync(winner, requestHash!, creatorId, cancellationToken);
+            }
 
             return await ToResponseAsync(poll, creatorId, PollVoteCountSnapshot.Empty, cancellationToken);
         }
@@ -203,9 +276,9 @@ namespace Yakku.Application.Polls.Services
             await _pollRepository.ExecuteInTransactionAsync(async transactionToken =>
             {
                 var poll = await GetOwnedPollAsync(pollId, creatorId, transactionToken);
-                if (poll.Status != CardStatus.Draft)
+                if (!poll.IsEditable)
                 {
-                    throw Conflict("Only a draft poll can be updated.");
+                    throw Conflict("This poll has been shared, so it can no longer be edited.");
                 }
 
                 if (request.Question is not null)
@@ -279,6 +352,59 @@ namespace Yakku.Application.Polls.Services
             return await ToResponseAsync(updated, creatorId, cancellationToken);
         }
 
+        public Task<PollResponse> EditMyAnswerAsync(
+            Guid pollId,
+            Guid creatorId,
+            Yakku.Application.Votes.DTOs.CastVoteRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            return AuditedAsync(
+                AuditEvents.Poll.Updated,
+                pollId,
+                creatorId,
+                CardStatus.Draft,
+                CardStatus.Draft,
+                () => EditMyAnswerCoreAsync(pollId, creatorId, request, cancellationToken),
+                response => response.Id);
+        }
+
+        private async Task<PollResponse> EditMyAnswerCoreAsync(
+            Guid pollId,
+            Guid creatorId,
+            Yakku.Application.Votes.DTOs.CastVoteRequest request,
+            CancellationToken cancellationToken)
+        {
+            request.PollId = pollId;
+            await new Yakku.Application.Votes.Validators.CastVoteValidator().ValidateAndThrowAsync(request, cancellationToken);
+
+            var poll = await GetOwnedPollAsync(pollId, creatorId, cancellationToken);
+            if (!poll.IsEditable)
+            {
+                throw Conflict("This poll has been shared, so your answer can no longer be changed.");
+            }
+
+            if (request.PollOptionId is { } optionId && poll.Options.All(option => option.Id != optionId))
+            {
+                throw Validation("Option does not belong to this poll.", "pollOptionId");
+            }
+
+            var reason = string.IsNullOrWhiteSpace(request.Reason) ? null : request.Reason.Trim();
+            var saved = await _pollRepository.TryUpsertOwnerAnswerAsync(
+                pollId,
+                creatorId,
+                request.PollOptionId,
+                request.PollOptionId is null ? request.CustomAnswer!.Trim() : null,
+                reason,
+                cancellationToken);
+            if (!saved)
+            {
+                throw Conflict("This poll has been shared, so your answer can no longer be changed.");
+            }
+
+            var updated = await GetOwnedPollAsync(pollId, creatorId, cancellationToken);
+            return await ToResponseAsync(updated, creatorId, cancellationToken);
+        }
+
         public async Task<PollResultsResponse> GetResultsAsync(
             Guid pollId,
             Guid? viewerId,
@@ -332,9 +458,9 @@ namespace Yakku.Application.Polls.Services
             await _pollRepository.ExecuteInTransactionAsync(async transactionToken =>
             {
                 var poll = await GetOwnedPollAsync(pollId, creatorId, transactionToken);
-                if (poll.Status != CardStatus.Draft)
+                if (!poll.IsEditable)
                 {
-                    throw Conflict("Only a draft poll can be published.");
+                    throw Conflict("Only a poll that has not been shared yet can be published.");
                 }
 
                 if (poll.ExpiresAt is not null && poll.ExpiresAt <= DateTime.UtcNow)
@@ -358,7 +484,7 @@ namespace Yakku.Application.Polls.Services
                 var published = await _pollRepository.TryMarkActiveAsync(poll.Id, creatorId, transactionToken);
                 if (published != 1)
                 {
-                    throw Conflict("Only a draft poll can be published.");
+                    throw Conflict("Only a poll that has not been shared yet can be published.");
                 }
 
                 poll.MarkPublished();

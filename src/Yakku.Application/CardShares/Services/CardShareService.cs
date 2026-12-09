@@ -1,6 +1,7 @@
 using FluentValidation;
 using Yakku.Application.CardShares.DTOs;
 using Yakku.Application.CardShares.Interfaces;
+using Yakku.Application.Caching;
 using Yakku.Application.Common.Exceptions;
 using Yakku.Application.Common.Responses;
 using Yakku.Domain.Entities;
@@ -12,11 +13,13 @@ namespace Yakku.Application.CardShares.Services
     {
         private readonly ICardShareRepository _repository;
         private readonly IValidator<TrackCardShareRequest> _validator;
+        private readonly IResponseCache _cache;
 
-        public CardShareService(ICardShareRepository repository, IValidator<TrackCardShareRequest> validator)
+        public CardShareService(ICardShareRepository repository, IValidator<TrackCardShareRequest> validator, IResponseCache? cache = null)
         {
             _repository = repository;
             _validator = validator;
+            _cache = cache ?? new NullResponseCache();
         }
 
         public async Task<CardShareResponse> TrackAsync(
@@ -34,6 +37,12 @@ namespace Yakku.Application.CardShares.Services
                 (CardShareRoute)request.ShareRoute!.Value,
                 cancellationToken)
                 ?? throw new AppException(404, ApiErrorCodes.NotFound, "Card not found.", "shareCode");
+
+            // The first share may have activated the card (editable -> active), so the owner's cached views are stale.
+            var keys = ResponseCacheKeys.AfterShareMutation(shared.ShareCode, userId)
+                .Concat(ResponseCacheKeys.AfterAskListMutation(userId))
+                .ToArray();
+            await _cache.RemoveManyAsync(keys, cancellationToken);
 
             return ToResponse(shared);
         }

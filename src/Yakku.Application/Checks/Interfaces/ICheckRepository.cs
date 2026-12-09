@@ -10,11 +10,7 @@ namespace Yakku.Application.Checks.Interfaces
         /// Oldest first.
         /// </summary>
         Task<List<Check>> GetForWeekAsync(DateOnly weekStart, CancellationToken cancellationToken = default);
-
-        /// <summary>Just-for-fun cards (with options), oldest first. Only active ones when <paramref name="activeOnly"/>.</summary>
-        Task<List<Check>> GetFunCardsAsync(bool activeOnly, CancellationToken cancellationToken = default);
-
-        /// <summary>An active check that is live as of <paramref name="throughWeek"/>. Just-for-fun cards have no live date and are always live while active.</summary>
+        /// <summary>An active check that is live as of <paramref name="throughWeek"/>. </summary>
         Task<Check?> GetLiveByIdAsync(Guid id, DateOnly throughWeek, CancellationToken cancellationToken = default);
 
         /// <summary>The caller's used checks keyed by check id.</summary>
@@ -66,9 +62,18 @@ namespace Yakku.Application.Checks.Interfaces
         /// <summary>Adds the vote. Throws AlreadyVoted when the voter already answered this item.</summary>
         Task AddVoteAsync(UserCheckVote vote, CancellationToken cancellationToken = default);
 
+        /// <summary>The owner's own answer on the made check (tracked), to edit while the card is still a draft.</summary>
+        Task<UserCheckVote?> GetOwnerVoteForUpdateAsync(Guid userCheckId, Guid ownerId, CancellationToken cancellationToken = default);
+
+        /// <summary>Moves the check from an editable state to Active and starts its 24 hour life, atomically. False when it was not editable.</summary>
+        Task<bool> TryActivateAsync(Guid userCheckId, DateTime utcNow, CancellationToken cancellationToken = default);
+
+        /// <summary>Saves the edited owner answer only while the card is still editable (locks out a racing share). False when it already became active.</summary>
+        Task<bool> TryReplaceOwnerAnswerAsync(UserCheckVote vote, CancellationToken cancellationToken = default);
+
         // Admin scheduling
 
-        /// <summary>All weekly checks (any status), optionally only those scheduled for one week. Just-for-fun cards are not included.</summary>
+        /// <summary>All weekly checks (any status), optionally only those scheduled for one week.</summary>
         Task<List<Check>> GetAllAsync(DateOnly? weekStart, CancellationToken cancellationToken = default);
 
         /// <summary>A tracked check with its options, for editing.</summary>

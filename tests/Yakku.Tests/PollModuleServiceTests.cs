@@ -32,15 +32,163 @@ public class PollModuleServiceTests
     ];
 
     [Fact]
-    public async Task CreateQuestionPoll_IsActiveWithoutMedia()
+    public async Task CreateQuestionPoll_IsADraftWithoutMedia()
     {
         var harness = new PollHarness();
         var created = await harness.Polls.CreateAsync(QuestionRequest(), harness.UserId);
 
-        Assert.Equal("active", created.Status);
+        Assert.Equal("draft", created.Status);
         Assert.Equal("none", created.MediaReadiness);
         Assert.Equal(2, created.Options.Count);
         Assert.Null(created.Media);
+    }
+
+    [Fact]
+    public async Task CreatePoll_WithSameIdempotencyKey_ReturnsTheOriginalPollAndCreatesOnlyOne()
+    {
+        var harness = new PollHarness();
+
+        var first = await harness.Polls.CreateAsync(QuestionRequest(), harness.UserId, "key-1");
+        var retry = await harness.Polls.CreateAsync(QuestionRequest(), harness.UserId, "key-1");
+
+        Assert.Equal(first.Id, retry.Id);
+        Assert.Equal(first.ShareCode, retry.ShareCode);
+        Assert.Single(harness.PollStore.Polls);
+    }
+
+    [Fact]
+    public async Task CreatePoll_WithoutIdempotencyKey_CreatesEachTime()
+    {
+        var harness = new PollHarness();
+
+        await harness.Polls.CreateAsync(QuestionRequest(), harness.UserId);
+        await harness.Polls.CreateAsync(QuestionRequest(), harness.UserId);
+
+        Assert.Equal(2, harness.PollStore.Polls.Count);
+    }
+
+    [Fact]
+    public async Task CreatePoll_ReusingAKeyForADifferentRequest_IsAConflict()
+    {
+        var harness = new PollHarness();
+        await harness.Polls.CreateAsync(QuestionRequest(), harness.UserId, "key-1");
+
+        var different = QuestionRequest();
+        different.Question = "A completely different question?";
+
+        var exception = await Assert.ThrowsAsync<AppException>(() =>
+            harness.Polls.CreateAsync(different, harness.UserId, "key-1"));
+
+        Assert.Equal(409, exception.StatusCode);
+        Assert.Single(harness.PollStore.Polls);
+    }
+
+    [Fact]
+    public async Task CreatePoll_TheSameKeyFromAnotherUser_IsAnIndependentPoll()
+    {
+        var harness = new PollHarness();
+        await harness.Polls.CreateAsync(QuestionRequest(), harness.UserId, "key-1");
+        await harness.Polls.CreateAsync(QuestionRequest(), Guid.NewGuid(), "key-1");
+
+        Assert.Equal(2, harness.PollStore.Polls.Count);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("has space")]
+    [InlineData("bad#char")]
+    public async Task CreatePoll_RejectsAMalformedIdempotencyKey(string key)
+    {
+        var harness = new PollHarness();
+
+        var exception = await Assert.ThrowsAsync<AppException>(() =>
+            harness.Polls.CreateAsync(QuestionRequest(), harness.UserId, key));
+        Assert.Equal(400, exception.StatusCode);
+        Assert.Empty(harness.PollStore.Polls);
+    }
+
+    [Fact]
+    public async Task EditPoll_ChangesQuestionAndOptions_WhileItHasNotBeenShared()
+    {
+        var harness = new PollHarness();
+        var created = await harness.Polls.CreateAsync(QuestionRequest(), harness.UserId);
+
+        var edited = await harness.Polls.UpdateAsync(
+            created.Id,
+            new UpdatePollRequest
+            {
+                Question = "A better question?",
+                Options =
+                [
+                    new CreatePollOptionRequest { Text = "Yes" },
+                    new CreatePollOptionRequest { Text = "No" },
+                    new CreatePollOptionRequest { Text = "Maybe" }
+                ]
+            },
+            harness.UserId);
+
+        Assert.Equal("A better question?", edited.Question);
+        Assert.Equal(3, edited.Options.Count);
+        Assert.Equal("draft", edited.Status);
+    }
+
+    [Fact]
+    public async Task EditPoll_IsRefusedOnceTheOwnerHasSharedIt()
+    {
+        var harness = new PollHarness();
+        var created = await harness.Polls.CreateAsync(QuestionRequest(), harness.UserId);
+        Activate(harness, created.Id);
+
+        var exception = await Assert.ThrowsAsync<AppException>(() =>
+            harness.Polls.UpdateAsync(created.Id, new UpdatePollRequest { Question = "Too late?" }, harness.UserId));
+
+        Assert.Equal(409, exception.StatusCode);
+    }
+
+    [Fact]
+    public async Task EditPoll_OfSomeoneElse_IsNotFound()
+    {
+        var harness = new PollHarness();
+        var created = await harness.Polls.CreateAsync(QuestionRequest(), harness.UserId);
+
+        var exception = await Assert.ThrowsAsync<AppException>(() =>
+            harness.Polls.UpdateAsync(created.Id, new UpdatePollRequest { Question = "Mine now?" }, Guid.NewGuid()));
+
+        Assert.Equal(404, exception.StatusCode);
+    }
+
+    [Fact]
+    public async Task EditMyAnswer_SetsThenChangesTheOwnersOpinion_UntilTheCardIsShared()
+    {
+        var harness = new PollHarness();
+        var created = await harness.Polls.CreateAsync(QuestionRequest(), harness.UserId);
+        var optionA = created.Options[0].Id;
+        var optionB = created.Options[1].Id;
+
+        await harness.Polls.EditMyAnswerAsync(created.Id, harness.UserId, new Yakku.Application.Votes.DTOs.CastVoteRequest { PollOptionId = optionA });
+        await harness.Polls.EditMyAnswerAsync(created.Id, harness.UserId, new Yakku.Application.Votes.DTOs.CastVoteRequest { PollOptionId = optionB, Reason = "changed my mind" });
+
+        var vote = Assert.Single(harness.StoredVotes);
+        Assert.Equal(optionB, vote.PollOptionId);
+        Assert.Equal("changed my mind", vote.Reason);
+
+        Activate(harness, created.Id);
+        var locked = await Assert.ThrowsAsync<AppException>(() =>
+            harness.Polls.EditMyAnswerAsync(created.Id, harness.UserId, new Yakku.Application.Votes.DTOs.CastVoteRequest { PollOptionId = optionA }));
+        Assert.Equal(409, locked.StatusCode);
+        Assert.Equal(optionB, Assert.Single(harness.StoredVotes).PollOptionId);
+    }
+
+    [Fact]
+    public async Task EditMyAnswer_RejectsAnOptionFromAnotherPoll()
+    {
+        var harness = new PollHarness();
+        var created = await harness.Polls.CreateAsync(QuestionRequest(), harness.UserId);
+
+        var exception = await Assert.ThrowsAsync<AppException>(() =>
+            harness.Polls.EditMyAnswerAsync(created.Id, harness.UserId, new Yakku.Application.Votes.DTOs.CastVoteRequest { PollOptionId = Guid.NewGuid() }));
+
+        Assert.Equal(400, exception.StatusCode);
     }
 
     [Fact]
@@ -103,7 +251,7 @@ public class PollModuleServiceTests
     }
 
     [Fact]
-    public async Task CreateMediaPoll_IsActiveWithReadyMedia()
+    public async Task CreateMediaPoll_IsADraftWithReadyMedia()
     {
         var harness = new PollHarness();
         var session = await harness.CreateSessionAsync("image", "image/jpeg", 1);
@@ -117,7 +265,7 @@ public class PollModuleServiceTests
         request.MediaUploadSessionId = session.SessionId;
         var created = await harness.Polls.CreateAsync(request, harness.UserId);
 
-        Assert.Equal("active", created.Status);
+        Assert.Equal("draft", created.Status);
         Assert.Equal("ready", created.MediaReadiness);
         Assert.NotNull(created.Media);
     }
@@ -218,6 +366,7 @@ public class PollModuleServiceTests
     {
         var harness = new PollHarness();
         var created = await harness.Polls.CreateAsync(QuestionRequest(), harness.UserId);
+        Activate(harness, created.Id);
         var closed = await harness.Polls.ClosePollAsync(created.Id, harness.UserId);
 
         var reshared = await harness.Polls.ResharePollAsync(created.Id, harness.UserId);
@@ -235,6 +384,7 @@ public class PollModuleServiceTests
         var harness = new PollHarness();
         var created = await harness.Polls.CreateAsync(QuestionRequest(), harness.UserId);
 
+        Activate(harness, created.Id);
         var exception = await Assert.ThrowsAsync<AppException>(() =>
             harness.Polls.ResharePollAsync(created.Id, harness.UserId));
 
@@ -246,6 +396,7 @@ public class PollModuleServiceTests
     {
         var owner = new PollHarness();
         var created = await owner.Polls.CreateAsync(QuestionRequest(), owner.UserId);
+        Activate(owner, created.Id);
         await owner.Polls.ClosePollAsync(created.Id, owner.UserId);
 
         var stranger = await Assert.ThrowsAsync<AppException>(() =>
@@ -255,7 +406,7 @@ public class PollModuleServiceTests
 
         Assert.Equal(404, stranger.StatusCode);
         Assert.Equal(404, missing.StatusCode);
-        Assert.Equal(PollStatus.Closed, (await owner.PollStore.GetByIdAsync(created.Id))!.Status);
+        Assert.Equal(CardStatus.Closed, (await owner.PollStore.GetByIdAsync(created.Id))!.Status);
     }
 
     [Fact]
@@ -263,6 +414,7 @@ public class PollModuleServiceTests
     {
         var harness = new PollHarness();
         var created = await harness.Polls.CreateAsync(QuestionRequest(), harness.UserId);
+        Activate(harness, created.Id);
 
         var exception = await Assert.ThrowsAsync<AppException>(() =>
             harness.Polls.PublishAsync(created.Id, harness.UserId));
@@ -318,6 +470,7 @@ public class PollModuleServiceTests
         var harness = new PollHarness();
         var active = await harness.Polls.CreateAsync(QuestionRequest(), harness.UserId);
         var closed = await harness.Polls.CreateAsync(QuestionRequest(), harness.UserId);
+        Activate(harness, closed.Id);
         await harness.Polls.ClosePollAsync(closed.Id, harness.UserId);
         var expired = await harness.Polls.CreateAsync(QuestionRequest(), harness.UserId);
         typeof(Poll).GetProperty(nameof(Poll.ExpiresAt))!.SetValue(
@@ -683,9 +836,10 @@ public class PollModuleServiceTests
         Assert.Equal(AuditOutcome.Success, createdEntry.Outcome);
         Assert.Equal(created.Id, createdEntry.PollId);
         Assert.Equal(harness.UserId, createdEntry.ActorUserId);
-        Assert.Equal("active", createdEntry.ToStatus);
+        Assert.Equal("draft", createdEntry.ToStatus);
 
         // Publishing an already active poll is an invalid state transition.
+        Activate(harness, created.Id);
         await Assert.ThrowsAsync<AppException>(() => harness.Polls.PublishAsync(created.Id, harness.UserId));
 
         var failed = harness.Audit.Polls.Last();
@@ -755,6 +909,9 @@ public class PollModuleServiceTests
             entry => (entry.Metadata?.Values.Any(value => value?.Contains("private reason") == true)) == true);
     }
 
+    private static void Activate(PollHarness harness, Guid pollId) =>
+        harness.PollStore.Polls.Single(poll => poll.Id == pollId).MarkPublished();
+
     private static CreatePollRequest QuestionRequest(string contentType = "question")
     {
         return new CreatePollRequest
@@ -772,6 +929,8 @@ public class PollModuleServiceTests
     private sealed class PollHarness
     {
         private readonly List<PollVote> _votes = [];
+
+        public IReadOnlyList<PollVote> StoredVotes => _votes;
 
         public PollHarness(MediaUploadPolicy? policy = null)
         {

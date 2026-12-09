@@ -82,6 +82,22 @@ namespace Yakku.API.Controllers
             return Ok(ApiResponse.Ok(result, "Check retrieved successfully"));
         }
 
+        /// <summary>Changes the owner's own answer while the card is still a draft.</summary>
+        [HttpPut("mine/{id:guid}/answer")]
+        [HttpPatch("mine/{id:guid}")]
+        [HttpPatch("mine/{id:guid}/answer")]
+        [EndpointSummary("Edit My Answer")]
+        [EndpointDescription("Changes the signed-in owner's own answer (checkOptionId or customAnswer, plus an optional reason) while the card is still editable: draft. Once the owner has shared the card it becomes active and the answer is locked (409). Returns 404 when it does not exist or is not yours.")]
+        [ProducesResponseType(typeof(ApiResponse<UserCheckResponse>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
+        public async Task<IActionResult> EditMyAnswer(Guid id, [FromBody] CastCheckVoteRequest request, CancellationToken cancellationToken)
+        {
+            var result = await _checkService.EditMyAnswerAsync(id, User.GetRequiredUserId(), request, cancellationToken);
+            return Ok(ApiResponse.Ok(result, "Answer updated successfully"));
+        }
+
         /// <summary>Opens one of the caller's closed made cards again.</summary>
         [HttpPost("mine/{id:guid}/reshare")]
         [EndpointSummary("Reshare My Card")]

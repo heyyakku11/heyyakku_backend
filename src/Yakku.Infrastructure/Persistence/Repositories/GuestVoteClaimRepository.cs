@@ -30,6 +30,11 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                                && _context.UserCheckVotes.Any(own => own.UserCheckId == vote.UserCheckId && own.VoterId == userId))
                 .ExecuteDeleteAsync(cancellationToken);
 
+            dropped += await _context.UserFunCardVotes
+                .Where(vote => vote.VoterId == guestId
+                               && _context.UserFunCardVotes.Any(own => own.UserFunCardId == vote.UserFunCardId && own.VoterId == userId))
+                .ExecuteDeleteAsync(cancellationToken);
+
             var transferred = await _context.PollVotes
                 .Where(vote => vote.VoterId == guestId)
                 .ExecuteUpdateAsync(
@@ -39,6 +44,14 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                     cancellationToken);
 
             transferred += await _context.UserCheckVotes
+                .Where(vote => vote.VoterId == guestId)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(vote => vote.VoterId, userId)
+                        .SetProperty(vote => vote.VoterRole, VoterRole.User),
+                    cancellationToken);
+
+            transferred += await _context.UserFunCardVotes
                 .Where(vote => vote.VoterId == guestId)
                 .ExecuteUpdateAsync(
                     setters => setters

@@ -24,7 +24,7 @@ namespace Yakku.Infrastructure.Persistence.Configurations
                     "(\"purchase_type\" <> 'USERPLAN') OR (\"plan_id\" IS NOT NULL AND \"content_type\" IS NULL AND \"content_id\" IS NULL)");
                 table.HasCheckConstraint(
                     "CK_payment_orders_card_unlock_shape",
-                    "(\"purchase_type\" <> 'CARDUNLOCK') OR (\"plan_id\" IS NOT NULL AND \"content_type\" IN ('POLL', 'CHECK') AND \"content_id\" IS NOT NULL)");
+                    "(\"purchase_type\" <> 'CARDUNLOCK') OR (\"plan_id\" IS NOT NULL AND \"content_type\" IN ('POLL', 'CHECK', 'FUNCARD') AND \"content_id\" IS NOT NULL)");
                 table.HasCheckConstraint(
                     "CK_payment_orders_conversation_top_up_shape",
                     "(\"purchase_type\" <> 'CONVERSATIONTOPUP') OR (\"plan_id\" IS NOT NULL AND \"content_type\" IS NULL AND \"content_id\" IS NULL AND \"conversation_id\" IS NOT NULL)");

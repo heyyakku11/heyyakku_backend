@@ -12,7 +12,7 @@ namespace Yakku.Infrastructure.Persistence.Configurations
             {
                 table.HasCheckConstraint(
                     "CK_reason_reports_content_type",
-                    "\"content_type\" IN ('POLL', 'CHECK')");
+                    "\"content_type\" IN ('POLL', 'CHECK', 'FUNCARD')");
                 table.HasCheckConstraint(
                     "CK_reason_reports_status",
                     "\"status\" IN ('PENDING', 'APPROVED', 'REJECTED')");

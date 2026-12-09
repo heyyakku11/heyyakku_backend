@@ -103,6 +103,45 @@ namespace Yakku.Application.Reasons.Services
                 ?? throw NotFound();
         }
 
+        public Task<ReasonListResponse> GetFunCardOptionReasonsAsync(
+            Guid userFunCardId,
+            Guid ownerId,
+            Guid optionId,
+            CancellationToken cancellationToken = default)
+        {
+            return _cache.GetOrSetAsync(
+                ResponseCacheKeys.CheckOptionReasons(userFunCardId, optionId, ownerId),
+                _cacheOptions.Reasons,
+                async ct => await _repository.GetFunCardOptionReasonsAsync(userFunCardId, ownerId, optionId, ct)
+                    ?? throw NotFound(),
+                cancellationToken);
+        }
+
+        public Task<CustomAnswerListResponse> GetFunCardCustomAnswersAsync(
+            Guid userFunCardId,
+            Guid ownerId,
+            CancellationToken cancellationToken = default)
+        {
+            return _cache.GetOrSetAsync(
+                ResponseCacheKeys.CheckCustomAnswers(userFunCardId, ownerId),
+                _cacheOptions.Reasons,
+                async ct => await _repository.GetFunCardCustomAnswersAsync(userFunCardId, ownerId, ct)
+                    ?? throw NotFound(),
+                cancellationToken);
+        }
+
+        public async Task<ReasonReportResponse> ReportFunCardReasonAsync(
+            Guid userFunCardId,
+            Guid ownerId,
+            Guid reasonId,
+            ReportReasonRequest? request,
+            CancellationToken cancellationToken = default)
+        {
+            var reporterReason = Validate(request);
+            return await _repository.ReportFunCardReasonAsync(userFunCardId, ownerId, reasonId, reporterReason, cancellationToken)
+                ?? throw NotFound();
+        }
+
         /// <summary>
         /// The reporter must say why, in text of their choosing (the backend keeps no list of reasons), within the
         /// length limit.

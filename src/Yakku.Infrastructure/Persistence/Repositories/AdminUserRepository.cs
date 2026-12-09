@@ -94,7 +94,9 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                     guest.LastSeenAt,
                     PollVotes = _context.PollVotes.Count(vote =>
                         vote.VoterRole == VoterRole.Guest && vote.VoterId == guest.Id),
-                    CheckVotes = _context.UserCheckVotes.Count(vote =>
+                    CheckVotes = _context.UserFunCardVotes.Count(vote =>
+                        vote.VoterRole == VoterRole.Guest && vote.VoterId == guest.Id)
+                        + _context.UserCheckVotes.Count(vote =>
                         vote.VoterRole == VoterRole.Guest && vote.VoterId == guest.Id)
                 })
                 .ToListAsync(cancellationToken);

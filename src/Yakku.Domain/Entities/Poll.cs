@@ -19,6 +19,12 @@ namespace Yakku.Domain.Entities
         public DateTime? ClosedAt { get; private set; }
         public DateTime UpdatedAt { get; private set; }
 
+        /// <summary>Client-supplied key that makes creation idempotent per creator; null when the client sent none.</summary>
+        public string? IdempotencyKey { get; private set; }
+
+        /// <summary>SHA-256 (hex) of the normalized create request, to tell a retry from a different request reusing the key.</summary>
+        public string? RequestHash { get; private set; }
+
         public User Creator { get; private set; } = null!;
         public ICollection<PollOption> Options { get; private set; } = new List<PollOption>();
         public PollMedia? Media { get; private set; }
@@ -47,6 +53,15 @@ namespace Yakku.Domain.Entities
             UpdatedAt = CreatedAt;
         }
 
+        public void SetIdempotency(string idempotencyKey, string requestHash)
+        {
+            IdempotencyKey = idempotencyKey;
+            RequestHash = requestHash;
+        }
+
+        /// <summary>True while the owner can still edit the poll: it has not been shared yet (Draft, Created or Registered).</summary>
+        public bool IsEditable => Status.IsEditable();
+
         /// <summary>Replaces the share code, used when the generated one is already taken.</summary>
         public void AssignShareCode(string shareCode)
         {
@@ -60,9 +75,9 @@ namespace Yakku.Domain.Entities
 
         public string? GetMediaAttachmentBlocker(PollMediaType mediaType)
         {
-            if (Status != CardStatus.Draft)
+            if (!Status.IsEditable())
             {
-                return "Media can only be attached to a draft poll.";
+                return "Media can only be attached to a poll that has not been shared yet.";
             }
 
             if (ContentType == PollContentType.Question)
@@ -97,9 +112,9 @@ namespace Yakku.Domain.Entities
 
         public PollMedia? ClearMedia()
         {
-            if (Status != CardStatus.Draft)
+            if (!Status.IsEditable())
             {
-                throw new InvalidOperationException("Media can only be changed on a draft poll.");
+                throw new InvalidOperationException("Media can only be changed on a poll that has not been shared yet.");
             }
 
             var existing = Media;
@@ -110,9 +125,9 @@ namespace Yakku.Domain.Entities
 
         public void UpdateQuestion(string question)
         {
-            if (Status != CardStatus.Draft)
+            if (!Status.IsEditable())
             {
-                throw new InvalidOperationException("Only a draft poll can be updated.");
+                throw new InvalidOperationException("Only a poll that has not been shared yet can be edited.");
             }
 
             Question = question;
@@ -121,9 +136,9 @@ namespace Yakku.Domain.Entities
 
         public void UpdateExpiresAt(DateTime? expiresAt)
         {
-            if (Status != CardStatus.Draft)
+            if (!Status.IsEditable())
             {
-                throw new InvalidOperationException("Only a draft poll can be updated.");
+                throw new InvalidOperationException("Only a poll that has not been shared yet can be edited.");
             }
 
             ExpiresAt = expiresAt;
@@ -132,9 +147,9 @@ namespace Yakku.Domain.Entities
 
         public void ReplaceTextOptions(IReadOnlyList<(string Text, int DisplayOrder)> options)
         {
-            if (Status != CardStatus.Draft)
+            if (!Status.IsEditable())
             {
-                throw new InvalidOperationException("Only a draft poll can be updated.");
+                throw new InvalidOperationException("Only a poll that has not been shared yet can be edited.");
             }
 
             Options.Clear();
@@ -148,9 +163,9 @@ namespace Yakku.Domain.Entities
 
         public string? GetPublishBlocker()
         {
-            if (Status != CardStatus.Draft)
+            if (!Status.IsEditable())
             {
-                return "Only a draft poll can be published.";
+                return "Only a poll that has not been shared yet can be published.";
             }
 
             if (string.IsNullOrWhiteSpace(Question))
@@ -191,7 +206,7 @@ namespace Yakku.Domain.Entities
 
         public void MarkPublished()
         {
-            Status = CardStatus.Draft;
+            Status = CardStatus.Active;
             UpdatedAt = DateTime.UtcNow;
         }
 

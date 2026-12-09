@@ -140,7 +140,8 @@ public class FunCardTypePreviewTests
             }
 
             Repository = new FakeChecks(Cards);
-            Fun = new FunCardService(Repository, null!, Saved);
+            FunCards = new FakeFunCards();
+            Fun = new FunCardService(Repository, FunCards, null!, Saved);
             Admin = new AdminFunCardService(
                 Repository,
                 new FakeThemes([FunTheme, EmotionalTheme]),
@@ -153,6 +154,7 @@ public class FunCardTypePreviewTests
         public CardTheme EmotionalTheme { get; }
         public List<Check> Cards { get; } = [];
         public FakeChecks Repository { get; }
+        public FakeFunCards FunCards { get; }
         public FunCardService Fun { get; }
         public AdminFunCardService Admin { get; }
 
@@ -160,7 +162,7 @@ public class FunCardTypePreviewTests
         {
             foreach (var card in cards)
             {
-                Repository.Used[card.Id] = UserCheck.Create(UserId, card.Id, $"code-{card.Id:N}"[..10]);
+                FunCards.Used[card.Id] = UserFunCard.Create(UserId, card.Id, $"code-{card.Id:N}"[..10]);
             }
         }
 
@@ -201,15 +203,42 @@ public class FunCardTypePreviewTests
         public Task<bool> TryAddTypeAsync(CardTheme type, CancellationToken cancellationToken = default) => Task.FromResult(true);
     }
 
+    private sealed class FakeFunCards : IUserFunCardRepository
+    {
+        public Dictionary<Guid, UserFunCard> Used { get; } = [];
+
+        public Task<Dictionary<Guid, UserFunCard>> GetUserFunCardsByCheckAsync(Guid userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Used);
+
+        public Task<List<UserFunCard>> GetUserFunCardsAsync(Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<List<UserFunCard>> GetUserFunCardsPageAsync(Guid userId, DateTime? cursorCreatedAt, Guid? cursorId, int take, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyDictionary<Guid, Yakku.Application.Polls.PollVoteCountSnapshot>> GetVoteCountsAsync(IReadOnlyCollection<Guid> userFunCardIds, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<UserFunCardVote?> GetViewerVoteAsync(Guid userFunCardId, Guid viewerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<UserFunCard?> GetOwnedUserFunCardForUpdateAsync(Guid userFunCardId, Guid userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task DeleteUserFunCardAsync(UserFunCard userFunCard, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<UserFunCard?> GetUserFunCardByIdAsync(Guid userFunCardId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<UserFunCard?> GetUserFunCardByShareCodeAsync(string shareCode, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> TryAddUserFunCardAsync(UserFunCard userFunCard, UserFunCardVote ownerAnswer, Func<CancellationToken, Task>? afterAdded = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task AddVoteAsync(UserFunCardVote vote, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<UserFunCardVote?> GetOwnerVoteForUpdateAsync(Guid userFunCardId, Guid ownerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> TryReplaceOwnerAnswerAsync(UserFunCardVote vote, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task SaveAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> TryActivateAsync(Guid userFunCardId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
     private sealed class FakeChecks(List<Check> cards) : ICheckRepository
     {
-        public Dictionary<Guid, UserCheck> Used { get; } = [];
+
 
         public Task<List<Check>> GetFunCardsAsync(bool activeOnly, CancellationToken cancellationToken = default) =>
             Task.FromResult(cards.Where(c => c.IsFun && (!activeOnly || c.IsActive)).OrderBy(c => c.CreatedAt).ToList());
 
         public Task<Dictionary<Guid, UserCheck>> GetUserChecksByCheckAsync(Guid userId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Used);
+            Task.FromResult(new Dictionary<Guid, UserCheck>());
+
+        public Task<UserCheckVote?> GetOwnerVoteForUpdateAsync(Guid userCheckId, Guid ownerId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> TryActivateAsync(Guid userCheckId, DateTime utcNow, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> TryReplaceOwnerAnswerAsync(UserCheckVote vote, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
         public Task<List<Check>> GetForWeekAsync(DateOnly weekStart, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<Check?> GetLiveByIdAsync(Guid id, DateOnly throughWeek, CancellationToken cancellationToken = default) => throw new NotSupportedException();

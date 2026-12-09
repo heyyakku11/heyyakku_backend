@@ -54,5 +54,24 @@ namespace Yakku.Application.Reasons.Interfaces
             Guid voteId,
             string reporterReason,
             CancellationToken cancellationToken = default);
+
+        /// <summary>Same as the made-check versions, for a made fun card (<paramref name="userFunCardId"/> is the user_fun_cards id).</summary>
+        Task<ReasonListResponse?> GetFunCardOptionReasonsAsync(
+            Guid userFunCardId,
+            Guid ownerId,
+            Guid optionId,
+            CancellationToken cancellationToken = default);
+
+        Task<CustomAnswerListResponse?> GetFunCardCustomAnswersAsync(
+            Guid userFunCardId,
+            Guid ownerId,
+            CancellationToken cancellationToken = default);
+
+        Task<ReasonReportResponse?> ReportFunCardReasonAsync(
+            Guid userFunCardId,
+            Guid ownerId,
+            Guid voteId,
+            string reporterReason,
+            CancellationToken cancellationToken = default);
     }
 }

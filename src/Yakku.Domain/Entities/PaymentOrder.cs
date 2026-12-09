@@ -82,7 +82,7 @@ namespace Yakku.Domain.Entities
             TimeSpan lifetime,
             string? correlationId = null)
         {
-            if (contentType is not (ShareContentType.Poll or ShareContentType.Check))
+            if (contentType is not (ShareContentType.Poll or ShareContentType.Check or ShareContentType.FunCard))
             {
                 throw new ArgumentException("Only a poll or a check can be unlocked.", nameof(contentType));
             }

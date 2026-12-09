@@ -33,6 +33,14 @@ namespace Yakku.Domain.Entities
             Reason = null;
         }
 
+        /// <summary>Replaces the answer in place while the card is still a draft. Exactly one of option or custom answer.</summary>
+        public void ReplaceAnswer(Guid? checkOptionId, string? customAnswer, string? reason)
+        {
+            CheckOptionId = checkOptionId;
+            CustomAnswer = customAnswer;
+            Reason = reason;
+        }
+
         public static UserCheckVote ForOption(
             Guid userCheckId,
             Guid checkId,

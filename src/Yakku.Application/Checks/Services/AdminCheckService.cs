@@ -140,7 +140,7 @@ namespace Yakku.Application.Checks.Services
         public async Task DeleteAsync(Guid id, CancellationToken cancellationToken = default)
         {
             var check = await _repository.GetForUpdateAsync(id, cancellationToken);
-            if (check is null || check.IsFun)
+            if (check is null)
             {
                 throw CheckExceptions.NotFound();
             }
@@ -161,13 +161,13 @@ namespace Yakku.Application.Checks.Services
             return new AdminCheckResponse
             {
                 Id = check.Id,
-                WeekStart = check.LiveWeekStart ?? default,
+                WeekStart = check.LiveWeekStart,
                 Title = check.Title,
                 Question = check.Question,
                 BackgroundColor = theme.Config.BackgroundColor,
                 LabelColor = theme.Config.LabelColor,
                 IsActive = check.IsActive,
-                Status = check.LiveWeekStart is { } live && live <= CheckWeek.Current() ? "live" : "upcoming",
+                Status = check.LiveWeekStart <= CheckWeek.Current() ? "live" : "upcoming",
                 Options = check.Options
                     .OrderBy(option => option.SortOrder)
                     .Select(option => new CheckOptionResponse { Id = option.Id, Text = option.Text })
