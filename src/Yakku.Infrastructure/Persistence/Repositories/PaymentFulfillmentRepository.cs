@@ -75,6 +75,12 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             if (order.Status == PaymentOrderStatus.Paid
                 && existingAttempt is { Status: PaymentAttemptStatus.Captured })
             {
+                // Checkout verify got there first: the webhook still tells us how fast it arrived.
+                if (RecordWebhookLatency(existingAttempt, command.Webhook))
+                {
+                    await _context.SaveChangesAsync(cancellationToken);
+                }
+
                 var already = await BuildResultAsync(order, existingAttempt, alreadyFulfilled: true, cancellationToken);
                 await transaction.CommitAsync(cancellationToken);
                 return already;
@@ -131,10 +137,32 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             }
 
             await ApplyEntitlementAsync(order, command.CapturedAtUtc, cancellationToken);
+            RecordWebhookLatency(attempt, command.Webhook);
             await _context.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
 
             return await BuildResultAsync(order, attempt, alreadyFulfilled: false, cancellationToken);
+        }
+
+        /// <summary>
+        /// Stores how fast the webhook reached us (Razorpay event time to receipt) and how fast we processed it
+        /// (receipt to now). Only when a webhook delivered this capture, and only the first time.
+        /// </summary>
+        private static bool RecordWebhookLatency(PaymentAttempt attempt, WebhookTiming? webhook)
+        {
+            if (webhook is null
+                || (attempt.WebhookDeliveryLatencyMs is not null && attempt.WebhookProcessingLatencyMs is not null))
+            {
+                return false;
+            }
+
+            int? delivery = webhook.EventCreatedAtUtc is { } created
+                ? (int)Math.Min(int.MaxValue, (webhook.ReceivedAtUtc - created).TotalMilliseconds)
+                : null;
+            var processing = (int)Math.Min(int.MaxValue, (DateTime.UtcNow - webhook.ReceivedAtUtc).TotalMilliseconds);
+
+            attempt.RecordWebhookLatency(delivery, processing);
+            return true;
         }
 
         private async Task ApplyEntitlementAsync(

@@ -24,6 +24,12 @@ namespace Yakku.Domain.Entities
         public DateTime? CapturedAt { get; private set; }
         public DateTime? FailedAt { get; private set; }
 
+        /// <summary>Razorpay event time to our webhook endpoint, in ms. Null unless a webhook applied the capture.</summary>
+        public int? WebhookDeliveryLatencyMs { get; private set; }
+
+        /// <summary>Our webhook endpoint to capture saved, in ms. Null unless a webhook applied the capture.</summary>
+        public int? WebhookProcessingLatencyMs { get; private set; }
+
         public PaymentOrder PaymentOrder { get; private set; } = null!;
 
         private PaymentAttempt()
@@ -112,6 +118,13 @@ namespace Yakku.Domain.Entities
             {
                 RazorpayStatus = NormalizeOptional(razorpayStatus);
             }
+        }
+
+        /// <summary>Records how the webhook performed for this capture. Set once; negative values (clock skew) become 0.</summary>
+        public void RecordWebhookLatency(int? deliveryMs, int? processingMs)
+        {
+            WebhookDeliveryLatencyMs ??= deliveryMs is { } d ? Math.Max(0, d) : null;
+            WebhookProcessingLatencyMs ??= processingMs is { } p ? Math.Max(0, p) : null;
         }
 
         public void AttachRazorpayPaymentId(string razorpayPaymentId, DateTime utcNow)

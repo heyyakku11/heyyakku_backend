@@ -21,7 +21,11 @@ namespace Yakku.Application.Payments.Interfaces
         string? PaymentMethod,
         string? RazorpayStatus,
         DateTime CapturedAtUtc,
-        string? CorrelationId);
+        string? CorrelationId,
+        WebhookTiming? Webhook = null);
+
+    /// <summary>When a webhook (not Checkout verify or reconciliation) delivered the capture: our receipt time and Razorpay's own event time.</summary>
+    public sealed record WebhookTiming(DateTime ReceivedAtUtc, DateTime? EventCreatedAtUtc);
 
     /// <summary>
     /// What fulfillment did. <see cref="TopUpCredits"/> is set only when a conversation top-up was granted in this call

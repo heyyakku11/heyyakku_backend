@@ -58,7 +58,7 @@ namespace Yakku.Application.Payments.Services
                 {
                     case "payment.captured":
                     case "order.paid":
-                        await HandleCapturedAsync(document.RootElement, eventType, webhookEventId, now, cancellationToken);
+                        await HandleCapturedAsync(document.RootElement, eventType, webhookEventId, now, payload.ReceivedAt, cancellationToken);
                         break;
 
                     case "payment.authorized":
@@ -113,6 +113,7 @@ namespace Yakku.Application.Payments.Services
             string eventType,
             Guid webhookEventId,
             DateTime now,
+            DateTime receivedAt,
             CancellationToken cancellationToken)
         {
             if (!TryReadPaymentEntity(root, out var paymentId, out var orderId, out var amount, out var currency, out var status, out var method, out var captured))
@@ -127,6 +128,8 @@ namespace Yakku.Application.Payments.Services
                     status);
                 return;
             }
+
+            var timing = new WebhookTiming(receivedAt, ReadEventCreatedAt(root));
 
             var order = await _orders.FindByRazorpayOrderIdAsync(orderId, cancellationToken);
             if (order is null)
@@ -149,7 +152,8 @@ namespace Yakku.Application.Payments.Services
                         method ?? existing?.PaymentMethod,
                         status ?? "captured",
                         existing?.CapturedAt ?? now,
-                        webhookEventId.ToString()),
+                        webhookEventId.ToString(),
+                        timing),
                     cancellationToken);
                 return;
             }
@@ -170,7 +174,8 @@ namespace Yakku.Application.Payments.Services
                     method,
                     status ?? "captured",
                     now,
-                    webhookEventId.ToString()),
+                    webhookEventId.ToString(),
+                    timing),
                 cancellationToken);
         }
 
@@ -224,6 +229,11 @@ namespace Yakku.Application.Payments.Services
                     RazorpayPaymentId: paymentId),
                 cancellationToken);
         }
+
+        private static DateTime? ReadEventCreatedAt(JsonElement root) =>
+            root.TryGetProperty("created_at", out var node) && node.TryGetInt64(out var seconds) && seconds > 0
+                ? DateTimeOffset.FromUnixTimeSeconds(seconds).UtcDateTime
+                : null;
 
         private static bool TryReadPaymentEntity(
             JsonElement root,

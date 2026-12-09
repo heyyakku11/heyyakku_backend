@@ -96,6 +96,9 @@ namespace Yakku.Infrastructure.Persistence.Configurations
                 table.HasCheckConstraint(
                     "CK_payment_attempts_amount_not_negative",
                     "\"amount_in_paise\" >= 0");
+                table.HasCheckConstraint(
+                    "CK_payment_attempts_webhook_latency_not_negative",
+                    "(\"webhook_delivery_latency_ms\" IS NULL OR \"webhook_delivery_latency_ms\" >= 0) AND (\"webhook_processing_latency_ms\" IS NULL OR \"webhook_processing_latency_ms\" >= 0)");
             });
             builder.HasKey(x => x.Id);
 
@@ -118,6 +121,8 @@ namespace Yakku.Infrastructure.Persistence.Configurations
             builder.Property(x => x.AuthorizedAt).HasColumnName("authorized_at");
             builder.Property(x => x.CapturedAt).HasColumnName("captured_at");
             builder.Property(x => x.FailedAt).HasColumnName("failed_at");
+            builder.Property(x => x.WebhookDeliveryLatencyMs).HasColumnName("webhook_delivery_latency_ms");
+            builder.Property(x => x.WebhookProcessingLatencyMs).HasColumnName("webhook_processing_latency_ms");
 
             builder.HasOne(x => x.PaymentOrder)
                 .WithMany(x => x.Attempts)

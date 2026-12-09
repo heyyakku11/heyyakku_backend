@@ -2114,6 +2114,14 @@ namespace Yakku.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
 
+                    b.Property<int?>("WebhookDeliveryLatencyMs")
+                        .HasColumnType("integer")
+                        .HasColumnName("webhook_delivery_latency_ms");
+
+                    b.Property<int?>("WebhookProcessingLatencyMs")
+                        .HasColumnType("integer")
+                        .HasColumnName("webhook_processing_latency_ms");
+
                     b.HasKey("Id");
 
                     b.HasIndex("PaymentOrderId")
@@ -2129,6 +2137,8 @@ namespace Yakku.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_payment_attempts_amount_not_negative", "\"amount_in_paise\" >= 0");
 
                             t.HasCheckConstraint("CK_payment_attempts_status", "\"status\" IN ('CREATED', 'AUTHORIZED', 'CAPTURED', 'FAILED')");
+
+                            t.HasCheckConstraint("CK_payment_attempts_webhook_latency_not_negative", "(\"webhook_delivery_latency_ms\" IS NULL OR \"webhook_delivery_latency_ms\" >= 0) AND (\"webhook_processing_latency_ms\" IS NULL OR \"webhook_processing_latency_ms\" >= 0)");
                         });
                 });
 

@@ -80,10 +80,10 @@ namespace Yakku.Infrastructure.Persistence.Repositories
         {
             var row = await _context.WebhookEvents.AsNoTracking()
                 .Where(item => item.Id == eventId)
-                .Select(item => new { item.Id, item.EventType, item.Payload })
+                .Select(item => new { item.Id, item.EventType, item.Payload, item.ReceivedAt })
                 .FirstOrDefaultAsync(cancellationToken);
 
-            return row is null ? null : new WebhookPayload(row.Id, row.EventType, row.Payload);
+            return row is null ? null : new WebhookPayload(row.Id, row.EventType, row.Payload, row.ReceivedAt);
         }
 
         public async Task MarkProcessedAsync(Guid eventId, DateTime utcNow, CancellationToken cancellationToken = default)
