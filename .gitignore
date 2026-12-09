@@ -78,3 +78,9 @@ Thumbs.db
 Desktop.ini
 .DS_Store
 *~
+
+# Docker Compose
+docker-compose*.yml
+docker-compose*.yaml
+compose*.yml
+compose*.yaml
