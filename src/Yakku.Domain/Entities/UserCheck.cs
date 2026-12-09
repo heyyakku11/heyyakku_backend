@@ -1,3 +1,5 @@
+using Yakku.Domain.Enums;
+
 namespace Yakku.Domain.Entities
 {
     /// <summary>
@@ -11,6 +13,8 @@ namespace Yakku.Domain.Entities
         public Guid CheckId { get; private set; }
         public string ShareCode { get; private set; } = string.Empty;
         public DateTime CreatedAt { get; private set; }
+        
+        public CardStatus Status { get; private set; }
 
         /// <summary>When the owner closed it so it stops taking answers; null while it is live.</summary>
         public DateTime? ClosedAt { get; private set; }
@@ -84,6 +88,7 @@ namespace Yakku.Domain.Entities
                 CheckId = checkId,
                 ShareCode = shareCode,
                 CreatedAt = DateTime.UtcNow,
+                Status = CardStatus.Draft,
                 ExpiresAt = expiresAt
             };
         }

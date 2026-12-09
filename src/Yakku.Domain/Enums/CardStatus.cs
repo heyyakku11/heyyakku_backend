@@ -1,6 +1,6 @@
 ﻿namespace Yakku.Domain.Enums
 {
-    public enum PollStatus
+    public enum CardStatus
     {
         Draft = 0,
         Active = 1,

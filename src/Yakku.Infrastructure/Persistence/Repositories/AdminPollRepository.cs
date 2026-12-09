@@ -23,13 +23,13 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             // Polls never get the Expired status written; an active poll past its expiry counts as expired.
             query = status switch
             {
-                AdminPollStatusFilter.Draft => query.Where(poll => poll.Status == PollStatus.Draft),
-                AdminPollStatusFilter.Closed => query.Where(poll => poll.Status == PollStatus.Closed),
+                AdminPollStatusFilter.Draft => query.Where(poll => poll.Status == CardStatus.Draft),
+                AdminPollStatusFilter.Closed => query.Where(poll => poll.Status == CardStatus.Closed),
                 AdminPollStatusFilter.Active => query.Where(poll =>
-                    poll.Status == PollStatus.Active && (poll.ExpiresAt == null || poll.ExpiresAt > utcNow)),
+                    poll.Status == CardStatus.Active && (poll.ExpiresAt == null || poll.ExpiresAt > utcNow)),
                 AdminPollStatusFilter.Expired => query.Where(poll =>
-                    poll.Status == PollStatus.Expired
-                    || (poll.Status == PollStatus.Active && poll.ExpiresAt != null && poll.ExpiresAt <= utcNow)),
+                    poll.Status == CardStatus.Expired
+                    || (poll.Status == CardStatus.Active && poll.ExpiresAt != null && poll.ExpiresAt <= utcNow)),
                 _ => query
             };
 
@@ -71,9 +71,9 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             };
         }
 
-        private static string EffectiveStatus(PollStatus status, DateTime? expiresAt, DateTime utcNow)
+        private static string EffectiveStatus(CardStatus status, DateTime? expiresAt, DateTime utcNow)
         {
-            if (status == PollStatus.Active && expiresAt is not null && expiresAt <= utcNow)
+            if (status == CardStatus.Active && expiresAt is not null && expiresAt <= utcNow)
             {
                 return "expired";
             }

@@ -11,7 +11,7 @@ namespace Yakku.Domain.Entities
         public string ShareCode { get; private set; } = string.Empty;
         public string Question { get; private set; } = string.Empty;
         public PollContentType ContentType { get; private set; }
-        public PollStatus Status { get; private set; }
+        public CardStatus Status { get; private set; }
         public DateTime? ExpiresAt { get; private set; }
         public DateTime CreatedAt { get; private set; }
 
@@ -40,7 +40,7 @@ namespace Yakku.Domain.Entities
             CreatorId = creatorId;
             Question = question;
             ContentType = contentType;
-            Status = PollStatus.Draft;
+            Status = CardStatus.Draft;
             ExpiresAt = expiresAt;
             CreatedAt = DateTime.UtcNow;
             ShareCode = ShareCodeGenerator.New();
@@ -60,7 +60,7 @@ namespace Yakku.Domain.Entities
 
         public string? GetMediaAttachmentBlocker(PollMediaType mediaType)
         {
-            if (Status != PollStatus.Draft)
+            if (Status != CardStatus.Draft)
             {
                 return "Media can only be attached to a draft poll.";
             }
@@ -97,7 +97,7 @@ namespace Yakku.Domain.Entities
 
         public PollMedia? ClearMedia()
         {
-            if (Status != PollStatus.Draft)
+            if (Status != CardStatus.Draft)
             {
                 throw new InvalidOperationException("Media can only be changed on a draft poll.");
             }
@@ -110,7 +110,7 @@ namespace Yakku.Domain.Entities
 
         public void UpdateQuestion(string question)
         {
-            if (Status != PollStatus.Draft)
+            if (Status != CardStatus.Draft)
             {
                 throw new InvalidOperationException("Only a draft poll can be updated.");
             }
@@ -121,7 +121,7 @@ namespace Yakku.Domain.Entities
 
         public void UpdateExpiresAt(DateTime? expiresAt)
         {
-            if (Status != PollStatus.Draft)
+            if (Status != CardStatus.Draft)
             {
                 throw new InvalidOperationException("Only a draft poll can be updated.");
             }
@@ -132,7 +132,7 @@ namespace Yakku.Domain.Entities
 
         public void ReplaceTextOptions(IReadOnlyList<(string Text, int DisplayOrder)> options)
         {
-            if (Status != PollStatus.Draft)
+            if (Status != CardStatus.Draft)
             {
                 throw new InvalidOperationException("Only a draft poll can be updated.");
             }
@@ -148,7 +148,7 @@ namespace Yakku.Domain.Entities
 
         public string? GetPublishBlocker()
         {
-            if (Status != PollStatus.Draft)
+            if (Status != CardStatus.Draft)
             {
                 return "Only a draft poll can be published.";
             }
@@ -191,19 +191,19 @@ namespace Yakku.Domain.Entities
 
         public void MarkPublished()
         {
-            Status = PollStatus.Active;
+            Status = CardStatus.Draft;
             UpdatedAt = DateTime.UtcNow;
         }
 
         public bool TryClose()
         {
-            if (Status != PollStatus.Active)
+            if (Status != CardStatus.Active)
             {
                 return false;
             }
 
             var now = DateTime.UtcNow;
-            Status = PollStatus.Closed;
+            Status = CardStatus.Closed;
             ClosedAt = now;
             UpdatedAt = now;
             return true;
@@ -218,8 +218,8 @@ namespace Yakku.Domain.Entities
         /// </summary>
         public bool IsClosed(DateTime utcNow)
         {
-            return Status == PollStatus.Closed
-                || (Status == PollStatus.Active && ExpiresAt is not null && ExpiresAt <= utcNow);
+            return Status == CardStatus.Closed
+                || (Status == CardStatus.Active && ExpiresAt is not null && ExpiresAt <= utcNow);
         }
 
         /// <summary>
@@ -237,7 +237,7 @@ namespace Yakku.Domain.Entities
 
             var closedAt = ClosedAt ?? utcNow;
             ExpiresAt = closedAt + ReshareExtension;
-            Status = PollStatus.Active;
+            Status = CardStatus.Active;
             ClosedAt = null;
             UpdatedAt = utcNow;
             return true;
@@ -245,7 +245,7 @@ namespace Yakku.Domain.Entities
 
         public bool IsAcceptingVotes(DateTime utcNow)
         {
-            if (Status != PollStatus.Active)
+            if (Status != CardStatus.Active)
             {
                 return false;
             }

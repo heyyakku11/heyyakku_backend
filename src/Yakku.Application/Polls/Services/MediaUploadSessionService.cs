@@ -75,7 +75,7 @@ namespace Yakku.Application.Polls.Services
                     throw NotFound("Poll not found");
                 }
 
-                if (poll.Status != PollStatus.Draft)
+                if (poll.Status != CardStatus.Draft)
                 {
                     throw Conflict("Media can only be attached to a draft poll.");
                 }

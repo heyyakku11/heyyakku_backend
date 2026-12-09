@@ -78,7 +78,7 @@ namespace Yakku.Infrastructure.Push
             var since = utcNow - Lookback;
             var pollIds = await _db.Polls
                 .AsNoTracking()
-                .Where(poll => poll.Status == PollStatus.Active
+                .Where(poll => poll.Status == CardStatus.Active
                                && poll.ExpiresAt != null
                                && poll.ExpiresAt <= utcNow
                                && poll.ExpiresAt >= since)
@@ -129,7 +129,7 @@ namespace Yakku.Infrastructure.Push
 
             var pollIds = await _db.Polls
                 .AsNoTracking()
-                .Where(poll => poll.Status == PollStatus.Active
+                .Where(poll => poll.Status == CardStatus.Active
                                && poll.CreatedAt <= dueBefore
                                && poll.CreatedAt >= dueAfter)
                 .OrderBy(poll => poll.CreatedAt)
@@ -167,7 +167,7 @@ namespace Yakku.Infrastructure.Push
             }
 
             var poll = await _db.Polls.AsNoTracking().FirstOrDefaultAsync(item => item.Id == pollId, cancellationToken);
-            if (poll is null || poll.Status != PollStatus.Active)
+            if (poll is null || poll.Status != CardStatus.Active)
             {
                 return;
             }

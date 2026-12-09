@@ -65,7 +65,7 @@ namespace Yakku.Application.Polls.Services
                 null,
                 creatorId,
                 null,
-                PollStatus.Active,
+                CardStatus.Active,
                 () => CreateCoreAsync(request, creatorId, cancellationToken),
                 response => response.Id);
         }
@@ -184,8 +184,8 @@ namespace Yakku.Application.Polls.Services
                 AuditEvents.Poll.Updated,
                 pollId,
                 creatorId,
-                PollStatus.Draft,
-                PollStatus.Draft,
+                CardStatus.Draft,
+                CardStatus.Draft,
                 () => UpdateCoreAsync(pollId, request, creatorId, cancellationToken),
                 response => response.Id);
         }
@@ -203,7 +203,7 @@ namespace Yakku.Application.Polls.Services
             await _pollRepository.ExecuteInTransactionAsync(async transactionToken =>
             {
                 var poll = await GetOwnedPollAsync(pollId, creatorId, transactionToken);
-                if (poll.Status != PollStatus.Draft)
+                if (poll.Status != CardStatus.Draft)
                 {
                     throw Conflict("Only a draft poll can be updated.");
                 }
@@ -318,8 +318,8 @@ namespace Yakku.Application.Polls.Services
                 AuditEvents.Poll.Published,
                 pollId,
                 creatorId,
-                PollStatus.Draft,
-                PollStatus.Active,
+                CardStatus.Draft,
+                CardStatus.Active,
                 () => PublishCoreAsync(pollId, creatorId, cancellationToken),
                 response => response.Id);
         }
@@ -332,7 +332,7 @@ namespace Yakku.Application.Polls.Services
             await _pollRepository.ExecuteInTransactionAsync(async transactionToken =>
             {
                 var poll = await GetOwnedPollAsync(pollId, creatorId, transactionToken);
-                if (poll.Status != PollStatus.Draft)
+                if (poll.Status != CardStatus.Draft)
                 {
                     throw Conflict("Only a draft poll can be published.");
                 }
@@ -378,7 +378,7 @@ namespace Yakku.Application.Polls.Services
                 pollId,
                 creatorId,
                 null,
-                PollStatus.Closed,
+                CardStatus.Closed,
                 () => CloseCoreAsync(pollId, creatorId, cancellationToken),
                 response => response.Id);
         }
@@ -390,7 +390,7 @@ namespace Yakku.Application.Polls.Services
         {
             var poll = await GetOwnedPollAsync(pollId, creatorId, cancellationToken);
 
-            if (poll.Status == PollStatus.Closed)
+            if (poll.Status == CardStatus.Closed)
             {
                 throw Conflict("Poll is already closed.");
             }
@@ -415,8 +415,8 @@ namespace Yakku.Application.Polls.Services
                 AuditEvents.Poll.Reshared,
                 pollId,
                 creatorId,
-                PollStatus.Closed,
-                PollStatus.Active,
+                CardStatus.Closed,
+                CardStatus.Active,
                 () => ReshareCoreAsync(pollId, creatorId, cancellationToken),
                 response => response.Id);
         }
@@ -635,7 +635,7 @@ namespace Yakku.Application.Polls.Services
         private static void EnsureReadable(PollEntity poll, Guid? viewerId)
         {
             var isOwner = viewerId is Guid userId && userId == poll.CreatorId;
-            var isActive = poll.Status == PollStatus.Active;
+            var isActive = poll.Status == CardStatus.Active;
             if (!isActive && !isOwner)
             {
                 throw NotFound("Poll not found");
@@ -675,8 +675,8 @@ namespace Yakku.Application.Polls.Services
             string eventType,
             Guid? pollId,
             Guid actorId,
-            PollStatus? fromStatus,
-            PollStatus? toStatus,
+            CardStatus? fromStatus,
+            CardStatus? toStatus,
             Func<Task<T>> action,
             Func<T, Guid?> pollIdOf)
         {

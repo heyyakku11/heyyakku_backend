@@ -172,7 +172,7 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                 throw new AppException(404, ApiErrorCodes.NotFound, "Content not found");
             }
 
-            if (state.Status != PollStatus.Active)
+            if (state.Status != CardStatus.Active)
             {
                 throw new AppException(400, ApiErrorCodes.ValidationError, "This poll is not accepting votes.");
             }
@@ -261,11 +261,11 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                 OwnerId = poll.CreatorId,
                 Question = poll.Question,
                 Status = poll.Status.ToString().ToUpperInvariant(),
-                IsOpen = poll.Status == PollStatus.Active,
-                PubliclyReadable = poll.Status == PollStatus.Active,
+                IsOpen = poll.Status == CardStatus.Active,
+                PubliclyReadable = poll.Status ==CardStatus.Active,
                 ExpiresAt = poll.ExpiresAt,
                 CreatedAt = poll.CreatedAt,
-                Options = poll.Options
+                Options = poll.Options  
                     .OrderBy(option => option.SortOrder)
                     .Select(option => new VotableOption(option.Id, option.Text, option.SortOrder))
                     .ToList(),

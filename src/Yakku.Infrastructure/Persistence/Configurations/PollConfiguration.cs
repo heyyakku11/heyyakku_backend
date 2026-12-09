@@ -59,7 +59,7 @@ namespace Yakku.Infrastructure.Persistence.Configurations
                 .HasUppercaseEnumConversion()
                 .HasMaxLength(20)
                 .IsRequired()
-                .HasDefaultValue(PollStatus.Draft);
+                .HasDefaultValue(CardStatus.Draft);
 
             builder.Property(x => x.ExpiresAt)
                 .HasColumnName("expires_at");

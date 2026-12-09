@@ -111,7 +111,7 @@ namespace Yakku.Application.Votes.Services
                     "Poll not found");
             }
 
-            if (poll.Status != PollStatus.Active)
+            if (poll.Status != CardStatus.Active)
             {
                 throw new AppException(
                     400,

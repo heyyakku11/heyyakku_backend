@@ -247,10 +247,10 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                 .Where(poll =>
                     poll.Id == pollId
                     && poll.CreatorId == creatorId
-                    && poll.Status == PollStatus.Draft)
+                    && poll.Status == CardStatus.Draft)
                 .ExecuteUpdateAsync(
                     setters => setters
-                        .SetProperty(poll => poll.Status, PollStatus.Active)
+                        .SetProperty(poll => poll.Status, CardStatus.Active)
                         .SetProperty(poll => poll.UpdatedAt, utcNow),
                     cancellationToken);
         }
