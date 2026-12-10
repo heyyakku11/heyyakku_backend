@@ -9,6 +9,9 @@ namespace Yakku.Domain.Enums
         Instagram = 0,
         Whatsapp = 1,
         Snapchat = 2,
-        Facebook = 3
+        Facebook = 3,
+
+        /// <summary>The link was copied. It makes the card live like any share, but has no counter.</summary>
+        CopyLink = 4
     }
 }

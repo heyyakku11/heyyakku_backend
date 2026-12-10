@@ -43,6 +43,9 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                     set => set.SetProperty(item => item.Facebook, item => item.Facebook + 1)
                         .SetProperty(item => item.UpdatedAt, now),
                     cancellationToken),
+                CardShareRoute.CopyLink => await mine.ExecuteUpdateAsync(
+                    set => set.SetProperty(item => item.UpdatedAt, now),
+                    cancellationToken),
                 _ => throw new ArgumentOutOfRangeException(nameof(route), route, "Unknown share route.")
             };
 

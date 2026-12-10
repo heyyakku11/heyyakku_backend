@@ -38,7 +38,7 @@ namespace Yakku.API.Controllers
         [HttpGet("card-access")]
         [EnableRateLimiting("ask-back-read")]
         [EndpointSummary("Ask Back access for a card, by card id")]
-        [EndpointDescription("Same data as GET /access, named by the card instead of one of its votes: contentType is poll or check, contentId the poll id or the made check's id. reasonsRevealed false means the free plan: only each option's top reason is readable and the rest come back hidden. Returns 400 for another contentType and 404 unless the card is the caller's.")]
+        [EndpointDescription("Same data as GET /access, named by the card instead of one of its votes: contentType is poll or check, contentId the poll id or the made check's id. reasonsRevealed false means this card is not unlocked (on any plan): only each option's top reason is readable and the rest come back hidden. Returns 400 for another contentType and 404 unless the card is the caller's.")]
         [ProducesResponseType(typeof(ApiResponse<AskBackAccessResponse>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]

@@ -541,9 +541,10 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                 .Select(item => item.VoteId)
                 .ToListAsync(cancellationToken);
 
-            // Reading every reason needs the card bought on its own or an active paid plan. Same rule as
+            // Reading every reason needs this card unlocked, whatever plan the owner is on. Same rule as
             // CardAccess.ReasonsRevealed: a plan that has ended hides them again (only the free top reason stays).
-            var revealed = unlockSource == CardUnlockSource.Purchase || planActive;
+            var revealed = unlockSource == CardUnlockSource.Purchase
+                || (unlockSource == CardUnlockSource.Plan && planActive);
             var freeAskAvailable = await _context.Users
                 .AsNoTracking()
                 .AnyAsync(user => user.Id == ownerId && user.FreeAskConsumedAt == null, cancellationToken);
