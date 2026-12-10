@@ -15,6 +15,7 @@ namespace Yakku.Infrastructure.Persistence.Repositories
     {
         private const string OneVotePerPollConstraint = "IX_poll_votes_poll_id_voter_id";
         private const string OneVotePerCheckConstraint = "IX_user_check_votes_user_check_id_voter_id";
+        private const string OneVotePerFunCardConstraint = "IX_user_fun_card_votes_user_fun_card_id_voter_id";
 
         private readonly YakkuDbContext _context;
 
@@ -152,7 +153,8 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             }
             catch (DbUpdateException exception) when (
                 IsUniqueViolation(exception, OneVotePerPollConstraint)
-                || IsUniqueViolation(exception, OneVotePerCheckConstraint))
+                || IsUniqueViolation(exception, OneVotePerCheckConstraint)
+                || IsUniqueViolation(exception, OneVotePerFunCardConstraint))
             {
                 await transaction.RollbackAsync(cancellationToken);
                 _context.ChangeTracker.Clear();
@@ -335,7 +337,7 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             CancellationToken cancellationToken)
         {
             var userFunCardId = content.ContentId;
-            var checkId = content.Check!.CheckId;
+            var funCardId = content.Check!.CheckId;
 
             // Owners close a made check by updating its row; lock it so a vote cannot slip in after.
             await _context.Database.ExecuteSqlInterpolatedAsync(
@@ -352,15 +354,15 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                 throw new AppException(400, ApiErrorCodes.ValidationError, "This card is not accepting votes.");
             }
 
-            // Admins deactivate a check by updating its row; lock it so a vote cannot slip in after.
+            // Admins deactivate a fun card by updating its row; lock it so a vote cannot slip in after.
             await _context.Database.ExecuteSqlInterpolatedAsync(
-                $"SELECT 1 FROM checks WHERE id = {checkId} FOR SHARE",
+                $"SELECT 1 FROM fun_cards WHERE id = {funCardId} FOR SHARE",
                 cancellationToken);
 
-            var active = await _context.Checks
+            var active = await _context.FunCards
                 .AsNoTracking()
-                .Where(check => check.Id == checkId)
-                .Select(check => (bool?)check.IsActive)
+                .Where(funCard => funCard.Id == funCardId)
+                .Select(funCard => (bool?)funCard.IsActive)
                 .FirstOrDefaultAsync(cancellationToken);
 
             if (active is null)
@@ -374,8 +376,8 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             }
 
             var entity = vote.OptionId is Guid optionId
-                ? UserFunCardVote.ForOption(userFunCardId, checkId, optionId, voter.Id, vote.Reason, voter.Role)
-                : UserFunCardVote.ForCustomAnswer(userFunCardId, checkId, vote.CustomAnswer!, voter.Id, vote.Reason, voter.Role);
+                ? UserFunCardVote.ForOption(userFunCardId, funCardId, optionId, voter.Id, vote.Reason, voter.Role)
+                : UserFunCardVote.ForCustomAnswer(userFunCardId, funCardId, vote.CustomAnswer!, voter.Id, vote.Reason, voter.Role);
             _context.UserFunCardVotes.Add(entity);
             return new VoteReceipt(entity.Id, entity.CreatedAt);
         }
