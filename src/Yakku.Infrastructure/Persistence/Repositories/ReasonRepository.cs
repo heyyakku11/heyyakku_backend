@@ -321,10 +321,10 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                 return null;
             }
 
-            var onCheck = await _context.CheckOptions
+            var onCard = await _context.FunCardOptions
                 .AsNoTracking()
-                .AnyAsync(option => option.Id == optionId && option.CheckId == owned.Value, cancellationToken);
-            if (!onCheck)
+                .AnyAsync(option => option.Id == optionId && option.FunCardId == owned.Value, cancellationToken);
+            if (!onCard)
             {
                 return null;
             }
