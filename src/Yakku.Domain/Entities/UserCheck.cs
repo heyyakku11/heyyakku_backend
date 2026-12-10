@@ -22,7 +22,7 @@ namespace Yakku.Domain.Entities
         /// <summary>
         /// When the card stops taking answers on its own. A made card gets
         /// <see cref="MadeCardLifetime"/> from the moment its owner shares it (it is editable and has no expiry until then), and from its close time when it is reshared.
-        /// Null while the card is still a draft.
+        /// Null until the card is shared.
         /// </summary>
         public DateTime? ExpiresAt { get; private set; }
 
@@ -109,7 +109,7 @@ namespace Yakku.Domain.Entities
                 CheckId = checkId,
                 ShareCode = shareCode,
                 CreatedAt = DateTime.UtcNow,
-                Status = CardStatus.Draft,
+                Status = CardStatus.Created,
                 ExpiresAt = expiresAt
             };
         }

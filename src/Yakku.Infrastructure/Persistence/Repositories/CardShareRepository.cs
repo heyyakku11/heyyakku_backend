@@ -64,7 +64,7 @@ namespace Yakku.Infrastructure.Persistence.Repositories
 
         /// <summary>
         /// The owner's first counted share makes a made check or fun card Active: it stops being editable and its
-        /// 24 hour lifetime starts. One conditional UPDATE, so it only flips a card that is still editable (draft); later shares and finished cards are left alone. Personality cards have
+        /// 24 hour lifetime starts. One conditional UPDATE, so it only flips a card that is still editable (created or draft); later shares and finished cards are left alone. Personality cards have
         /// their own lifecycle and are skipped. A poll becomes Active the same way (its own expiry is kept).
         /// </summary>
         private async Task ActivateOnShareAsync(CardShare share, DateTime now, CancellationToken cancellationToken)
@@ -87,7 +87,7 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             {
                 await _context.UserChecks
                     .Where(item => item.Id == share.CardId
-                        && item.Status == CardStatus.Draft)
+                        && (item.Status == CardStatus.Created || item.Status == CardStatus.Draft))
                     .ExecuteUpdateAsync(
                         set => set.SetProperty(item => item.Status, CardStatus.Active)
                             .SetProperty(item => item.ExpiresAt, expiresAt),

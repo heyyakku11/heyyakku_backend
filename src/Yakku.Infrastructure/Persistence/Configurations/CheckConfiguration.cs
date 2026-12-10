@@ -78,6 +78,9 @@ namespace Yakku.Infrastructure.Persistence.Configurations
                 table.HasCheckConstraint(
                     "CK_user_checks_share_code_not_blank",
                     "char_length(btrim(\"share_code\")) > 0");
+                table.HasCheckConstraint(
+                    "CK_user_checks_status",
+                    "\"status\" IN ('CREATED', 'ACTIVE', 'CLOSED', 'EXPIRED')");
             });
             builder.HasKey(x => x.Id);
 
@@ -86,7 +89,13 @@ namespace Yakku.Infrastructure.Persistence.Configurations
             builder.Property(x => x.CheckId).HasColumnName("check_id").IsRequired();
             builder.Property(x => x.ShareCode).HasColumnName("share_code").HasMaxLength(ShareCodeGenerator.MaxLength).IsRequired();
             builder.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired().HasDefaultValueSql("now()");
-            builder.Property(x => x.Status).HasColumnName("status").HasDefaultValue(CardStatus.Draft).IsRequired();
+            builder.Property(x => x.Status)
+                .HasColumnName("status")
+                .HasUppercaseEnumConversion()
+                .HasMaxLength(20)
+                .IsRequired()
+                .HasDefaultValue(CardStatus.Created)
+                .HasSentinel(CardStatus.Created);
             builder.Property(x => x.ClosedAt).HasColumnName("closed_at");
             builder.Property(x => x.ExpiresAt).HasColumnName("expires_at");
 
@@ -234,6 +243,9 @@ namespace Yakku.Infrastructure.Persistence.Configurations
                 table.HasCheckConstraint(
                     "CK_user_fun_cards_share_code_not_blank",
                     "char_length(btrim(\"share_code\")) > 0");
+                table.HasCheckConstraint(
+                    "CK_user_fun_cards_status",
+                    "\"status\" IN ('DRAFT', 'ACTIVE', 'CLOSED', 'EXPIRED')");
             });
             builder.HasKey(x => x.Id);
 
@@ -242,7 +254,12 @@ namespace Yakku.Infrastructure.Persistence.Configurations
             builder.Property(x => x.FunCardId).HasColumnName("fun_card_id").IsRequired();
             builder.Property(x => x.ShareCode).HasColumnName("share_code").HasMaxLength(ShareCodeGenerator.MaxLength).IsRequired();
             builder.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired().HasDefaultValueSql("now()");
-            builder.Property(x => x.Status).HasColumnName("status").HasDefaultValue(CardStatus.Draft).IsRequired();
+            builder.Property(x => x.Status)
+                .HasColumnName("status")
+                .HasUppercaseEnumConversion()
+                .HasMaxLength(20)
+                .IsRequired()
+                .HasDefaultValue(CardStatus.Draft);
             builder.Property(x => x.ClosedAt).HasColumnName("closed_at");
             builder.Property(x => x.ExpiresAt).HasColumnName("expires_at");
 

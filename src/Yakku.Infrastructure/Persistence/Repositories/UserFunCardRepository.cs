@@ -242,11 +242,11 @@ namespace Yakku.Infrastructure.Persistence.Repositories
         public async Task<bool> TryReplaceOwnerAnswerAsync(UserFunCardVote vote, CancellationToken cancellationToken = default)
         {
             // FOR SHARE blocks a concurrent activation (the owner sharing) until this edit commits, and the row only
-            // matches while the card is still editable (draft 0, created 4, registered 5).
+            // matches while the card is still editable (not yet shared).
             await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
             var cardId = vote.UserFunCardId;
             var stillEditable = await _context.Database
-                .SqlQuery<int>($"SELECT 1 AS \"Value\" FROM user_fun_cards WHERE id = {cardId} AND status = 0 FOR SHARE")
+                .SqlQuery<int>($"SELECT 1 AS \"Value\" FROM user_fun_cards WHERE id = {cardId} AND status = 'DRAFT' FOR SHARE")
                 .AnyAsync(cancellationToken);
             if (!stillEditable)
             {

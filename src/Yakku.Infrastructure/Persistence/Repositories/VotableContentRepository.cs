@@ -314,7 +314,7 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                 Status = item.Status == CardStatus.Active ? (item.IsClosed ? "CLOSED" : item.Check.IsActive ? "ACTIVE" : "INACTIVE") : item.Status.ToString().ToUpperInvariant(),
                 IsOpen = item.Check.IsActive && item.Status == CardStatus.Active && !item.IsClosed,
                 ExpiresAt = item.ExpiresAt,
-                PubliclyReadable = item.Status != CardStatus.Draft,
+                PubliclyReadable = !item.IsEditable,
                 CreatedAt = item.CreatedAt,
                 Options = item.Check.Options
                     .OrderBy(option => option.SortOrder)

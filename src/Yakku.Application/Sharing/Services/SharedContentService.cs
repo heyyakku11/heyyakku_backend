@@ -83,7 +83,9 @@ namespace Yakku.Application.Sharing.Services
                 {
                     var content = await _contents.FindByShareCodeAsync(code, ct)
                         ?? throw NotFound();
-                    if (string.Equals(content.Status, "DRAFT", StringComparison.OrdinalIgnoreCase))
+                    // Not shared yet: a made check is CREATED, a fun card or poll is DRAFT.
+                    if (string.Equals(content.Status, "DRAFT", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(content.Status, "CREATED", StringComparison.OrdinalIgnoreCase))
                     {
                         throw NotFound();
                     }

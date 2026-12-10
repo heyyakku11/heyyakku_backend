@@ -3598,10 +3598,12 @@ namespace Yakku.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(10)")
                         .HasColumnName("share_code");
 
-                    b.Property<int>("Status")
+                    b.Property<string>("Status")
+                        .IsRequired()
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("integer")
-                        .HasDefaultValue(0)
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("CREATED")
                         .HasColumnName("status");
 
                     b.Property<Guid>("UserId")
@@ -3627,6 +3629,8 @@ namespace Yakku.Infrastructure.Persistence.Migrations
                     b.ToTable("user_checks", null, t =>
                         {
                             t.HasCheckConstraint("CK_user_checks_share_code_not_blank", "char_length(btrim(\"share_code\")) > 0");
+
+                            t.HasCheckConstraint("CK_user_checks_status", "\"status\" IN ('CREATED', 'ACTIVE', 'CLOSED', 'EXPIRED')");
                         });
                 });
 
@@ -3760,10 +3764,12 @@ namespace Yakku.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(10)")
                         .HasColumnName("share_code");
 
-                    b.Property<int>("Status")
+                    b.Property<string>("Status")
+                        .IsRequired()
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("integer")
-                        .HasDefaultValue(0)
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasDefaultValue("DRAFT")
                         .HasColumnName("status");
 
                     b.Property<Guid>("UserId")
@@ -3789,6 +3795,8 @@ namespace Yakku.Infrastructure.Persistence.Migrations
                     b.ToTable("user_fun_cards", null, t =>
                         {
                             t.HasCheckConstraint("CK_user_fun_cards_share_code_not_blank", "char_length(btrim(\"share_code\")) > 0");
+
+                            t.HasCheckConstraint("CK_user_fun_cards_status", "\"status\" IN ('DRAFT', 'ACTIVE', 'CLOSED', 'EXPIRED')");
                         });
                 });
 

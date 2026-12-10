@@ -307,7 +307,7 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             var expiresAt = utcNow + UserCheck.MadeCardLifetime;
             var changed = await _context.UserChecks
                 .Where(item => item.Id == userCheckId
-                    && item.Status == CardStatus.Draft)
+                    && (item.Status == CardStatus.Created || item.Status == CardStatus.Draft))
                 .ExecuteUpdateAsync(
                     set => set
                         .SetProperty(item => item.Status, CardStatus.Active)
@@ -319,11 +319,11 @@ namespace Yakku.Infrastructure.Persistence.Repositories
         public async Task<bool> TryReplaceOwnerAnswerAsync(UserCheckVote vote, CancellationToken cancellationToken = default)
         {
             // FOR SHARE blocks a concurrent activation (the owner sharing) until this edit commits, and the row only
-            // matches while the card is still editable (draft 0, created 4, registered 5).
+            // matches while the card is still editable (not yet shared).
             await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
             var cardId = vote.UserCheckId;
             var stillEditable = await _context.Database
-                .SqlQuery<int>($"SELECT 1 AS \"Value\" FROM user_checks WHERE id = {cardId} AND status = 0 FOR SHARE")
+                .SqlQuery<int>($"SELECT 1 AS \"Value\" FROM user_checks WHERE id = {cardId} AND status IN ('CREATED', 'DRAFT') FOR SHARE")
                 .AnyAsync(cancellationToken);
             if (!stillEditable)
             {
