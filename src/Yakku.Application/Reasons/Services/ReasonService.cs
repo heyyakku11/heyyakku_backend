@@ -61,7 +61,7 @@ namespace Yakku.Application.Reasons.Services
             CancellationToken cancellationToken = default)
         {
             var reporterReason = Validate(request);
-            return await _repository.ReportPollReasonAsync(pollId, ownerId, reasonId, reporterReason, cancellationToken)
+            return await _repository.ReportPollReasonAsync(pollId, ownerId, reasonId, reporterReason, request!.Block, cancellationToken)
                 ?? throw NotFound();
         }
 
@@ -73,7 +73,7 @@ namespace Yakku.Application.Reasons.Services
             CancellationToken cancellationToken = default)
         {
             var reporterReason = Validate(request);
-            return await _repository.ReportCheckReasonAsync(userCheckId, ownerId, reasonId, reporterReason, cancellationToken)
+            return await _repository.ReportCheckReasonAsync(userCheckId, ownerId, reasonId, reporterReason, request!.Block, cancellationToken)
                 ?? throw NotFound();
         }
 
@@ -104,7 +104,7 @@ namespace Yakku.Application.Reasons.Services
             CancellationToken cancellationToken = default)
         {
             var reporterReason = Validate(request);
-            return await _repository.ReportFunCardReasonAsync(userFunCardId, ownerId, reasonId, reporterReason, cancellationToken)
+            return await _repository.ReportFunCardReasonAsync(userFunCardId, ownerId, reasonId, reporterReason, request!.Block, cancellationToken)
                 ?? throw NotFound();
         }
 

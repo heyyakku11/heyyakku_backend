@@ -233,12 +233,13 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             Guid ownerId,
             Guid voteId,
             string reporterReason,
+            bool block,
             CancellationToken cancellationToken = default)
         {
             var vote = await _context.PollVotes
                 .AsNoTracking()
                 .Where(item => item.Id == voteId && item.PollId == pollId && item.Poll.CreatorId == ownerId)
-                .Select(item => new { item.PollOptionId, item.Reason })
+                .Select(item => new { item.PollOptionId, item.Reason, item.VoterId })
                 .FirstOrDefaultAsync(cancellationToken);
             if (vote is null)
             {
@@ -250,6 +251,11 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             if (report is null)
             {
                 return null;
+            }
+
+            if (block)
+            {
+                await BlockVoterAsync(ownerId, vote.VoterId, cancellationToken);
             }
 
             var reasonVotes = _context.PollVotes
@@ -270,12 +276,13 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             Guid ownerId,
             Guid voteId,
             string reporterReason,
+            bool block,
             CancellationToken cancellationToken = default)
         {
             var vote = await _context.UserCheckVotes
                 .AsNoTracking()
                 .Where(item => item.Id == voteId && item.UserCheckId == userCheckId && item.UserCheck.UserId == ownerId)
-                .Select(item => new { item.CheckOptionId, item.Reason })
+                .Select(item => new { item.CheckOptionId, item.Reason, item.VoterId })
                 .FirstOrDefaultAsync(cancellationToken);
             if (vote is null)
             {
@@ -287,6 +294,11 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             if (report is null)
             {
                 return null;
+            }
+
+            if (block)
+            {
+                await BlockVoterAsync(ownerId, vote.VoterId, cancellationToken);
             }
 
             var reasonVotes = _context.UserCheckVotes
@@ -416,12 +428,13 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             Guid ownerId,
             Guid voteId,
             string reporterReason,
+            bool block,
             CancellationToken cancellationToken = default)
         {
             var vote = await _context.UserFunCardVotes
                 .AsNoTracking()
                 .Where(item => item.Id == voteId && item.UserFunCardId == userFunCardId && item.UserFunCard.UserId == ownerId)
-                .Select(item => new { item.FunCardOptionId, item.Reason })
+                .Select(item => new { item.FunCardOptionId, item.Reason, item.VoterId })
                 .FirstOrDefaultAsync(cancellationToken);
             if (vote is null)
             {
@@ -433,6 +446,11 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             if (report is null)
             {
                 return null;
+            }
+
+            if (block)
+            {
+                await BlockVoterAsync(ownerId, vote.VoterId, cancellationToken);
             }
 
             var reasonVotes = _context.UserFunCardVotes
@@ -478,6 +496,21 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             _context.ReasonReports.Add(report);
             await _context.SaveChangesAsync(cancellationToken);
             return report;
+        }
+
+        /// <summary>Blocks whoever cast the vote, once. The owner's own vote is never blocked.</summary>
+        private async Task BlockVoterAsync(Guid ownerId, Guid voterId, CancellationToken cancellationToken)
+        {
+            if (voterId == ownerId
+                || await _context.UserBlocks.AnyAsync(
+                    item => item.BlockerUserId == ownerId && item.BlockedUserId == voterId,
+                    cancellationToken))
+            {
+                return;
+            }
+
+            _context.UserBlocks.Add(UserBlock.Create(ownerId, voterId, null, DateTime.UtcNow));
+            await _context.SaveChangesAsync(cancellationToken);
         }
 
         /// <summary>Reasons an admin blocked for one option, or for the custom answers when <paramref name="optionId"/> is null.</summary>
