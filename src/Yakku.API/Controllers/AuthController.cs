@@ -63,6 +63,7 @@ namespace Yakku.API.Controllers
         }
 
         [EnableRateLimiting("otp-verify")]
+        [Yakku.API.Diagnostics.AuthPerfPhases]
         [HttpPost("verify")]
         [EndpointSummary("Verify OTP and Authenticate User")]
         [EndpointDescription("Verifies OTP, registers new users, and returns access/refresh tokens. isNewUser is true when this verify created the account. notifyToCommunity is true when the user already asked to be notified when the community goes live (always false for a new account).")]
@@ -157,14 +158,15 @@ namespace Yakku.API.Controllers
         /// </summary>
         private async Task ClaimGuestAsync(Guid userId, CancellationToken cancellationToken)
         {
-            await GuestClaimHandler.ClaimAsync(
-                HttpContext,
-                _guestMediaClaim,
-                _guestCookies,
-                _logger,
-                userId,
-                nameof(AuthController),
-                cancellationToken);
+            await Yakku.Application.Diagnostics.AuthPerf.MeasureAsync("GuestClaim", () =>
+                GuestClaimHandler.ClaimAsync(
+                    HttpContext,
+                    _guestMediaClaim,
+                    _guestCookies,
+                    _logger,
+                    userId,
+                    nameof(AuthController),
+                    cancellationToken));
         }
     }
 }

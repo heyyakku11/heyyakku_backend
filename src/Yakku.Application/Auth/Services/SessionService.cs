@@ -7,6 +7,7 @@ using Yakku.Application.Common.Exceptions;
 using Yakku.Application.Configuration;
 using Yakku.Application.Devices.DTOs;
 using Yakku.Application.Devices.Interfaces;
+using Yakku.Application.Diagnostics;
 using Yakku.Application.Common.Responses;
 using Yakku.Domain.Entities;
 using Yakku.Domain.Enums;
@@ -78,6 +79,7 @@ namespace Yakku.Application.Auth.Services
                     // Lost a unique-index race with a concurrent request for the same installation or token;
                     // the transaction is rolled back, so run once more against the winner's row.
                     failure = exception.ErrorCode;
+                    AuthPerf.RecordDetail("Session.Retry.DeviceConflict", 0, true, null);
                 }
                 catch (Exception exception) when (exception is AppException or ValidationException)
                 {
@@ -88,7 +90,8 @@ namespace Yakku.Application.Auth.Services
 
             // The OTP is already consumed, so a device problem must never lock the user out. The session is created
             // unbound; the client binds the installation afterwards through POST /devices/register.
-            await AuditFailureAsync(AuditEvents.Device.LoginBindFailed, failure, AuditOutcome.Failure, userId, null);
+            await AuthPerf.MeasureAwaitedAsync("Audit.Awaited.LoginBindFailed", () =>
+                AuditFailureAsync(AuditEvents.Device.LoginBindFailed, failure, AuditOutcome.Failure, userId, null));
             return await CreateCoreAsync(userId, null, cancellationToken);
         }
 
@@ -103,21 +106,20 @@ namespace Yakku.Application.Auth.Services
             CancellationToken cancellationToken)
         {
             var utcNow = DateTime.UtcNow;
-            var secret = RefreshTokenHasher.GenerateSecret();
-            var session = new UserSession(
-                userId,
-                RefreshTokenHasher.Hash(string.Empty, secret),
-                utcNow.Add(_refreshTokenLifetime));
+            var secret = AuthPerf.Measure("RefreshTokenGeneration", RefreshTokenHasher.GenerateSecret);
+            var secretHash = AuthPerf.Measure("RefreshTokenHashing", () => RefreshTokenHasher.Hash(string.Empty, secret));
+            var session = new UserSession(userId, secretHash, utcNow.Add(_refreshTokenLifetime));
             var evictedSessionIds = new List<Guid>();
             DeviceLoginBindResult? bound = null;
 
-            await _devices.ExecuteInTransactionAsync(async transactionToken =>
+            await AuthPerf.MeasureAsync("Session.Transaction", () => _devices.ExecuteInTransactionAsync(async transactionToken =>
             {
                 evictedSessionIds.Clear();
                 bound = null;
 
-                await _sessions.LockUserAsync(userId, transactionToken);
-                var liveSessions = await _sessions.ListLiveByUserIdAsync(userId, utcNow, transactionToken);
+                await AuthPerf.MeasureAsync("Session.LockUser", () => _sessions.LockUserAsync(userId, transactionToken));
+                var liveSessions = await AuthPerf.MeasureAsync("Session.ListLive", () =>
+                    _sessions.ListLiveByUserIdAsync(userId, utcNow, transactionToken));
                 var overflow = liveSessions.Count - (MaxLiveSessions - 1);
                 if (overflow > 0)
                 {
@@ -131,33 +133,40 @@ namespace Yakku.Application.Auth.Services
                     }
                 }
 
-                await _sessions.AddAsync(session, transactionToken);
-                await _sessions.SaveChangesAsync(transactionToken);
+                await AuthPerf.MeasureAsync("Session.Add", () => _sessions.AddAsync(session, transactionToken));
+                // The refresh token's hash lives on the session row, so this save IS the refresh-token persistence.
+                // It also writes any sessions revoked just above.
+                await AuthPerf.MeasureAsync("RefreshTokenPersistence", () => _sessions.SaveChangesAsync(transactionToken));
 
                 if (evictedSessionIds.Count > 0)
                 {
                     // An installation whose session was evicted no longer belongs to that account.
-                    await _devices.DetachBySessionsAsync(evictedSessionIds, transactionToken);
+                    await AuthPerf.MeasureAsync("Session.DetachEvicted", () =>
+                        _devices.DetachBySessionsAsync(evictedSessionIds, transactionToken));
                 }
 
                 if (installation is not null)
                 {
-                    bound = await _deviceBinder.BindLoginAsync(userId, session, installation, transactionToken);
+                    bound = await AuthPerf.MeasureAsync("Device.BindLogin", () =>
+                        _deviceBinder.BindLoginAsync(userId, session, installation, transactionToken));
                 }
-            }, cancellationToken);
+            }, cancellationToken));
 
             foreach (var evictedId in evictedSessionIds)
             {
-                _ = AuditAsync(AuditEvents.Auth.SessionEvicted, AuditOutcome.Success, userId, evictedId);
+                _ = AuthPerf.Measure("Audit.Dispatch", () =>
+                    AuditAsync(AuditEvents.Auth.SessionEvicted, AuditOutcome.Success, userId, evictedId));
             }
 
-            _ = AuditAsync(AuditEvents.Auth.SessionCreated, AuditOutcome.Success, userId, session.Id);
+            _ = AuthPerf.Measure("Audit.Dispatch", () =>
+                AuditAsync(AuditEvents.Auth.SessionCreated, AuditOutcome.Success, userId, session.Id));
             if (bound is not null)
             {
-                _ = AuditAsync(AuditEvents.Device.LoginBound, AuditOutcome.Success, userId, session.Id);
+                _ = AuthPerf.Measure("Audit.Dispatch", () =>
+                    AuditAsync(AuditEvents.Device.LoginBound, AuditOutcome.Success, userId, session.Id));
             }
 
-            return ToResponse(userId, session.Id, secret);
+            return AuthPerf.Measure("TokenResponsePreparation", () => ToResponse(userId, session.Id, secret));
         }
 
         public async Task<string> StartAsync(
@@ -362,7 +371,7 @@ namespace Yakku.Application.Auth.Services
         {
             return new TokenResponse
             {
-                AccessToken = _tokenService.CreateAccessToken(userId, sessionId),
+                AccessToken = AuthPerf.Measure("JwtGeneration", () => _tokenService.CreateAccessToken(userId, sessionId)),
                 RefreshToken = $"{sessionId}.{secret}"
             };
         }

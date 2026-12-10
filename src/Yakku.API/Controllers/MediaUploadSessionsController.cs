@@ -48,7 +48,6 @@ namespace Yakku.API.Controllers
             _callerResolver = callerResolver;
         }
 
-        [EnableRateLimiting("media-upload")]
         [HttpPost]
         [EndpointSummary("Create Media Upload Session")]
         [EndpointDescription("Starts an upload session for a poll image, audio or video and returns where to upload. Works for a signed-in user or a guest.")]

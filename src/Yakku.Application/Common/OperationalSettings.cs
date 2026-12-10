@@ -27,10 +27,10 @@ namespace Yakku.Application.Common
         public static class Otp
         {
             /// <summary>POST /api/v1/auth/send requests allowed per client address per minute.</summary>
-            public const int SendRateLimitPerMinute = 20;
+            public static int SendRateLimitPerMinute =>50;
 
             /// <summary>POST /api/v1/auth/verify requests allowed per client address per minute.</summary>
-            public const int VerifyRateLimitPerMinute = 60;
+            public static int VerifyRateLimitPerMinute =>120;
         }
 
         public static class AccountDeletion

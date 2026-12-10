@@ -186,7 +186,10 @@ namespace Yakku.Infrastructure
             {
                 var redis = sp.GetRequiredService<IOptions<RedisOptions>>().Value;
                 Require(redis.Url, "Redis:Url", "REDIS_URL");
-                return RedisConnection.Connect(redis.Url);
+                var connectTimer = global::System.Diagnostics.Stopwatch.StartNew();
+                var multiplexer = RedisConnection.Connect(redis.Url);
+                Yakku.Application.Diagnostics.AuthPerf.LogStartup("Redis.Connect", connectTimer.Elapsed.TotalMilliseconds, true);
+                return multiplexer;
             });
             services.AddSingleton<IRedisClient>(sp =>
                 new RedisClient(sp.GetRequiredService<IConnectionMultiplexer>()));
