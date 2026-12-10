@@ -155,6 +155,21 @@ namespace Yakku.API.Controllers
             return Ok(ApiResponse.Ok(result, "Conversation reopened"));
         }
 
+        [HttpPost("{conversationId:guid}/report")]
+        [EnableRateLimiting("ask-back-write")]
+        [EndpointSummary("Report the other participant")]
+        [EndpointDescription("Records a report for moderation without blocking: the conversation stays as it is and the other person is not told. An optional reason (up to 500 characters) is stored with it.")]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status200OK)]
+        public async Task<IActionResult> Report(
+            Guid conversationId,
+            [FromBody] BlockAskBackRequest? request,
+            CancellationToken cancellationToken)
+        {
+            await _askBack.ReportAsync(
+                User.GetRequiredUserId(), conversationId, request ?? new BlockAskBackRequest(), cancellationToken);
+            return Ok(ApiResponse.Ok<object?>(null, "Report sent"));
+        }
+
         [HttpPost("{conversationId:guid}/block")]
         [EnableRateLimiting("ask-back-write")]
         [EndpointSummary("Block the other participant")]
