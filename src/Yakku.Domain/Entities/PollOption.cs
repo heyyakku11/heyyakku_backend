@@ -16,6 +16,12 @@
         {
         }
 
+        public void UpdateText(string text)
+        {
+            Text = text;
+            UpdatedAt = DateTime.UtcNow;
+        }
+
         public static PollOption CreateText(Guid pollId, string text, int sortOrder)
         {
             var now = DateTime.UtcNow;

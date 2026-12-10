@@ -301,7 +301,12 @@ namespace Yakku.Application.Polls.Services
                         options.Add((request.Options[i].Text!.Trim(), order));
                     }
 
-                    poll.ReplaceTextOptions(options);
+                    if (options.Count != poll.Options.Count)
+                    {
+                        throw Validation("The number of options cannot be changed.", "options");
+                    }
+
+                    poll.UpdateOptionTexts(options);
                 }
 
                 if (request.MediaUploadSessionIdSpecified)

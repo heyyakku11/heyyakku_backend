@@ -128,7 +128,12 @@ namespace Yakku.Application.Polls.Mapper
                 CustomAnswerCount = counts.CustomAnswerCount,
                 TotalWhyCount = counts.WhyCount,
                 PollOptions = pollOptions,
-                YouVsCrowd = !counts.ResultsUnlocked ? new YouVsCrowdResponse() : new YouVsCrowdResponse
+                // Before the results unlock only the owner's own pick is sent (needed to edit a draft).
+                YouVsCrowd = !counts.ResultsUnlocked ? new YouVsCrowdResponse
+                {
+                    YourOptionId = yourOptionId,
+                    YourOptionText = yourOptionResponse?.Text ?? creatorVote?.CustomAnswer
+                } : new YouVsCrowdResponse
                 {
                     YourOptionId = yourOptionId,
                     YourOptionText = yourOptionResponse?.Text ?? creatorVote?.CustomAnswer,

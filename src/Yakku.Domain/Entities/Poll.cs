@@ -145,17 +145,22 @@ namespace Yakku.Domain.Entities
             UpdatedAt = DateTime.UtcNow;
         }
 
-        public void ReplaceTextOptions(IReadOnlyList<(string Text, int DisplayOrder)> options)
+        /// <summary>
+        /// Changes the option texts in place, matched by display order. The options keep their ids, so the
+        /// owner's answer still points at the one they picked.
+        /// </summary>
+        public void UpdateOptionTexts(IReadOnlyList<(string Text, int DisplayOrder)> options)
         {
             if (!Status.IsEditable())
             {
                 throw new InvalidOperationException("Only a poll that has not been shared yet can be edited.");
             }
 
-            Options.Clear();
-            foreach (var option in options)
+            var current = Options.OrderBy(option => option.SortOrder).ToList();
+            var texts = options.OrderBy(option => option.DisplayOrder).Select(option => option.Text).ToList();
+            for (var i = 0; i < current.Count; i++)
             {
-                AddTextOption(option.Text, option.DisplayOrder);
+                current[i].UpdateText(texts[i]);
             }
 
             UpdatedAt = DateTime.UtcNow;
