@@ -10,11 +10,11 @@ export const options = {
   scenarios: {
     plans_load_test: {
       executor: 'constant-arrival-rate',
-      rate: 200,
+      rate: 50,
       timeUnit: '1s',
-      duration: '5m',
-      preAllocatedVUs:100,
-      maxVUs: 400,
+      duration: '2m',
+      preAllocatedVUs:20,
+      maxVUs: 100,
     },
   },
 

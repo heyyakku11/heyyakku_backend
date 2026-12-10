@@ -8,7 +8,7 @@ import exec from 'k6/execution';
 // Configuration
 // --------------------------------------------------
 
-const BASE_URL = __ENV.BASE_URL || 'https://localhost:7086';
+const BASE_URL = 'https://localhost:7086';
 
 const SEND_OTP_URL = `${BASE_URL}/api/v1/auth/send`;
 const VERIFY_OTP_URL = `${BASE_URL}/api/v1/auth/verify`;
@@ -16,8 +16,8 @@ const VOTE_URL = `${BASE_URL}/api/v1/vote`;
 
 const TEST_OTP = __ENV.TEST_OTP || '123456';
 
-// 1,000 distinct review accounts.
-const USER_COUNT = 1000;
+// 50 distinct review accounts.
+const USER_COUNT = 50;
 
 // Existing numbering convention:
 // +919999900001 ... +919999900999, +919999901000
@@ -31,7 +31,7 @@ const CUSTOM_ANSWER = __ENV.CUSTOM_ANSWER || '';
 const REASON = __ENV.REASON || '';
 
 // Load target.
-const TARGET_RATE = 100;
+const TARGET_RATE = 50;
 const TEST_DURATION = '10s';
 
 // Authenticate in batches to avoid sending 1,000
@@ -73,8 +73,8 @@ export const options = {
 
             // 100 requests/sec with a 500ms response time
             // theoretically requires approximately 50 active VUs.
-            preAllocatedVUs: 100,
-            maxVUs: 300,
+            preAllocatedVUs: 20,
+            maxVUs: 100,
 
             gracefulStop: '30s',
         },

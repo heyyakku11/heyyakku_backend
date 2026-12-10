@@ -7,7 +7,7 @@ import { Trend, Counter, Rate } from 'k6/metrics';
 // CONFIGURATION
 // ============================================
 
-const BASE_URL = __ENV.BASE_URL || 'https://localhost:7086';
+const BASE_URL = 'https://localhost:7086';
 
 const SEND_OTP_URL = `${BASE_URL}/api/v1/auth/send`;
 const VERIFY_OTP_URL = `${BASE_URL}/api/v1/auth/verify`;
@@ -15,7 +15,7 @@ const CREATE_POLL_URL = `${BASE_URL}/api/v1/polls`;
 
 const TEST_OTP = __ENV.TEST_OTP || '123456';
 
-const USER_COUNT = Number(__ENV.USER_COUNT || 50);
+const USER_COUNT = 50;
 const PHONE_PREFIX = '+919999900';
 
 // ============================================
@@ -42,7 +42,7 @@ export const options = {
             executor: 'per-vu-iterations',
             vus: USER_COUNT,
             iterations: 1,
-            maxDuration: '3m',
+            maxDuration: '2m',
         },
     },
 

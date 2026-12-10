@@ -62,9 +62,16 @@ export default function () {
 
     const installationId = `k6-device-${userIndex}`;
 
+    // Generate different IP address for each VU
+    // Format: 192.168.1.1, 192.168.1.2, ... 192.168.1.255, 192.168.2.1, etc.
+    const ipOctet3 = Math.floor((userIndex - 1) / 255) + 1;
+    const ipOctet4 = ((userIndex - 1) % 255) + 1;
+    const simulatedIp = `192.168.${ipOctet3}.${ipOctet4}`;
+
     const headers = {
         'Content-Type': 'application/json',
         Accept: 'application/json',
+        'X-Forwarded-For': simulatedIp,
     };
 
     // ========================================
