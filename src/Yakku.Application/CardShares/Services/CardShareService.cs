@@ -22,6 +22,27 @@ namespace Yakku.Application.CardShares.Services
             _cache = cache ?? new NullResponseCache();
         }
 
+        public async Task ReportAsync(
+            string shareCode,
+            ReportCardRequest? request,
+            CancellationToken cancellationToken = default)
+        {
+            var reason = request?.Reason?.Trim();
+            if (string.IsNullOrEmpty(reason) || reason.Length > CardReport.MaxReasonLength)
+            {
+                throw new AppException(
+                    400,
+                    ApiErrorCodes.ValidationError,
+                    $"Say why you are reporting this card, in up to {CardReport.MaxReasonLength} characters.",
+                    "reason");
+            }
+
+            if (!await _repository.ReportAsync(shareCode.Trim(), reason, cancellationToken))
+            {
+                throw new AppException(404, ApiErrorCodes.NotFound, "Card not found.", "shareCode");
+            }
+        }
+
         public async Task<CardShareResponse> TrackAsync(
             Guid userId,
             TrackCardShareRequest request,

@@ -14,6 +14,23 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             _context = context;
         }
 
+        public async Task<bool> ReportAsync(string shareCode, string reason, CancellationToken cancellationToken = default)
+        {
+            var card = await _context.CardShares
+                .AsNoTracking()
+                .FirstOrDefaultAsync(
+                    item => item.ShareCode == shareCode && item.CardType != ShareContentType.Personality,
+                    cancellationToken);
+            if (card is null)
+            {
+                return false;
+            }
+
+            _context.CardReports.Add(CardReport.Create(card, reason));
+            await _context.SaveChangesAsync(cancellationToken);
+            return true;
+        }
+
         public async Task<CardShare?> IncrementAsync(
             Guid userId,
             string shareCode,

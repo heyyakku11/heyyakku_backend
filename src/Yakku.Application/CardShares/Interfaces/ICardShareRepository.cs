@@ -15,5 +15,8 @@ namespace Yakku.Application.CardShares.Interfaces
             string shareCode,
             CardShareRoute route,
             CancellationToken cancellationToken = default);
+
+        /// <summary>Files a report on the card with that share code. False when there is no such card, or it is a personality card.</summary>
+        Task<bool> ReportAsync(string shareCode, string reason, CancellationToken cancellationToken = default);
     }
 }

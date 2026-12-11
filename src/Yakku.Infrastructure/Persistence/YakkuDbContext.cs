@@ -51,6 +51,7 @@ namespace Yakku.Infrastructure.Persistence
         public DbSet<UserFunCardVote> UserFunCardVotes => Set<UserFunCardVote>();
         public DbSet<ShareCode> ShareCodes => Set<ShareCode>();
         public DbSet<CardShare> CardShares => Set<CardShare>();
+        public DbSet<CardReport> CardReports => Set<CardReport>();
         public DbSet<ReasonReport> ReasonReports => Set<ReasonReport>();
         public DbSet<VoteNotificationCard> VoteNotificationCards => Set<VoteNotificationCard>();
         public DbSet<VoteNotificationEvent> VoteNotificationEvents => Set<VoteNotificationEvent>();
