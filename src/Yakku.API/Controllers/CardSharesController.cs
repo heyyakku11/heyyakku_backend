@@ -27,7 +27,7 @@ namespace Yakku.API.Controllers
         [HttpPost("track")]
         [EnableRateLimiting("card-share-write")]
         [EndpointSummary("Track Card Share")]
-        [EndpointDescription("Records that the signed-in user shared one of their own cards (a poll, a check or their personality card) once. Send shareCode (from the card's response) and shareRoute: 0 instagram, 1 whatsapp, 2 snapchat, 3 facebook. Adds 1 to that app's counter and returns the card's counters. Returns 400 for a missing or invalid shareCode or shareRoute, 401 without a Bearer JWT, 404 when the code does not exist or the card belongs to someone else.")]
+        [EndpointDescription("Records that the signed-in user shared one of their own cards (a poll, a check or their personality card) once. Send shareCode (from the card's response) and shareRoute: 0 instagram, 1 whatsapp, 2 snapchat, 3 facebook, 4 copy link. Adds 1 to that app's counter (copy link has none), makes a card that was not shared yet live, and returns the card's counters. Returns 400 for a missing or invalid shareCode or shareRoute, 401 without a Bearer JWT, 404 when the code does not exist or the card belongs to someone else.")]
         [ProducesResponseType(typeof(ApiResponse<CardShareResponse>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]

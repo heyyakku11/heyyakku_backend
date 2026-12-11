@@ -57,9 +57,10 @@ namespace Yakku.Application.Entitlements
         EffectivePlan Plan)
     {
         /// <summary>
-        /// The owner can read every reason on the card: it was bought on its own, or an active paid plan covers the
-        /// owner. Otherwise only the free top reason of each option is readable and the rest are hidden.
+        /// The owner can read every reason on the card only once this card is unlocked (bought on its own, or
+        /// unlocked through a plan that is still running), whatever plan they are on. Otherwise only the free top
+        /// reason of each option is readable and the rest are hidden.
         /// </summary>
-        public bool ReasonsRevealed => Source == CardUnlockSource.Purchase || Plan.IsPaid;
+        public bool ReasonsRevealed => Unlocked && !Paused;
     }
 }

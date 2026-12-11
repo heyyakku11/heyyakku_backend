@@ -457,6 +457,7 @@ namespace Yakku.Application.Payments.Services
                 {
                     ShareContentType.Poll => "poll",
                     ShareContentType.Check => "check",
+                    ShareContentType.FunCard => "funcard",
                     _ => null
                 },
                 ContentId = order.ContentId,
@@ -470,10 +471,11 @@ namespace Yakku.Application.Payments.Services
             {
                 "poll" => ShareContentType.Poll,
                 "check" => ShareContentType.Check,
+                "funcard" => ShareContentType.FunCard,
                 _ => throw new AppException(
                     400,
                     ApiErrorCodes.ValidationError,
-                    "contentType must be poll or check.",
+                    "contentType must be poll, check or funcard.",
                     "contentType")
             };
         }

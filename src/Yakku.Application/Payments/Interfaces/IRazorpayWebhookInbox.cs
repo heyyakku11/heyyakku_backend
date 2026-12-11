@@ -29,5 +29,5 @@ namespace Yakku.Application.Payments.Interfaces
             CancellationToken cancellationToken = default);
     }
 
-    public sealed record WebhookPayload(Guid Id, string EventType, string Payload);
+    public sealed record WebhookPayload(Guid Id, string EventType, string Payload, DateTime ReceivedAt);
 }

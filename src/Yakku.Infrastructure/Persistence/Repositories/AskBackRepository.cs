@@ -68,7 +68,35 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                 .FirstOrDefaultAsync(cancellationToken);
             if (checkVote is null)
             {
-                return null;
+                var funVote = await _context.UserFunCardVotes
+                    .AsNoTracking()
+                    .Where(vote => vote.Id == voteId)
+                    .Select(vote => new
+                    {
+                        vote.UserFunCardId,
+                        OwnerId = vote.UserFunCard.UserId,
+                        vote.VoterId,
+                        vote.VoterRole,
+                        HasReason = vote.Reason != null
+                    })
+                    .FirstOrDefaultAsync(cancellationToken);
+                if (funVote is null)
+                {
+                    return null;
+                }
+
+                var otherFunVotes = await _context.UserFunCardVotes
+                    .AsNoTracking()
+                    .CountAsync(vote => vote.UserFunCardId == funVote.UserFunCardId && vote.VoterId != funVote.OwnerId, cancellationToken);
+                return new AskBackVoteContext(
+                    ShareContentType.FunCard,
+                    funVote.UserFunCardId,
+                    voteId,
+                    funVote.OwnerId,
+                    funVote.VoterId,
+                    funVote.VoterRole,
+                    funVote.HasReason,
+                    otherFunVotes);
             }
 
             var otherCheckVotes = await _context.UserCheckVotes
@@ -362,7 +390,7 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                 .Distinct()
                 .ToArray();
             var checkIds = rows
-                .Where(row => row.ContentType == ShareContentType.Check)
+                .Where(row => row.ContentType == ShareContentType.Check || row.ContentType == ShareContentType.FunCard)
                 .Select(row => row.ContentId)
                 .Distinct()
                 .ToArray();
@@ -371,7 +399,7 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                 .Select(row => row.VoteId)
                 .ToArray();
             var checkVoteIds = rows
-                .Where(row => row.ContentType == ShareContentType.Check)
+                .Where(row => row.ContentType == ShareContentType.Check || row.ContentType == ShareContentType.FunCard)
                 .Select(row => row.VoteId)
                 .ToArray();
 
@@ -380,15 +408,23 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                 : await _context.Polls.AsNoTracking()
                     .Where(poll => pollIds.Contains(poll.Id))
                     .ToDictionaryAsync(poll => poll.Id, poll => (string?)poll.Question, cancellationToken);
-            var checkMeta = checkIds.Length == 0
-                ? new Dictionary<Guid, (string? Title, string? Question)>()
-                : (await _context.UserChecks.AsNoTracking()
-                        .Where(item => checkIds.Contains(item.Id))
-                        .Select(item => new { item.Id, item.Check.Title, item.Check.Question })
-                        .ToListAsync(cancellationToken))
-                    .ToDictionary(
-                        item => item.Id,
-                        item => (Title: (string?)item.Title, Question: (string?)item.Question));
+            // Weekly checks and fun cards live in different tables but their ids never collide, so one map serves both.
+            var checkMeta = new Dictionary<Guid, (string? Title, string? Question)>();
+            if (checkIds.Length > 0)
+            {
+                var checkRows = await _context.UserChecks.AsNoTracking()
+                    .Where(item => checkIds.Contains(item.Id))
+                    .Select(item => new { item.Id, item.Check.Title, item.Check.Question })
+                    .ToListAsync(cancellationToken);
+                var funRows = await _context.UserFunCards.AsNoTracking()
+                    .Where(item => checkIds.Contains(item.Id))
+                    .Select(item => new { item.Id, item.FunCard.Title, item.FunCard.Question })
+                    .ToListAsync(cancellationToken);
+                foreach (var item in checkRows.Concat(funRows))
+                {
+                    checkMeta[item.Id] = (item.Title, item.Question);
+                }
+            }
             var pollVotes = pollVoteIds.Length == 0
                 ? new Dictionary<Guid, (string? Option, string? Custom)>()
                 : (await _context.PollVotes.AsNoTracking()
@@ -403,20 +439,32 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                     .ToDictionary(
                         vote => vote.Id,
                         vote => (Option: vote.Option, Custom: vote.CustomAnswer));
-            var checkVotes = checkVoteIds.Length == 0
-                ? new Dictionary<Guid, (string? Option, string? Custom)>()
-                : (await _context.UserCheckVotes.AsNoTracking()
-                        .Where(vote => checkVoteIds.Contains(vote.Id))
-                        .Select(vote => new
-                        {
-                            vote.Id,
-                            Option = vote.CheckOption != null ? vote.CheckOption.Text : null,
-                            vote.CustomAnswer
-                        })
-                        .ToListAsync(cancellationToken))
-                    .ToDictionary(
-                        vote => vote.Id,
-                        vote => (Option: vote.Option, Custom: vote.CustomAnswer));
+            var checkVotes = new Dictionary<Guid, (string? Option, string? Custom)>();
+            if (checkVoteIds.Length > 0)
+            {
+                var checkVoteRows = await _context.UserCheckVotes.AsNoTracking()
+                    .Where(vote => checkVoteIds.Contains(vote.Id))
+                    .Select(vote => new
+                    {
+                        vote.Id,
+                        Option = vote.CheckOption != null ? vote.CheckOption.Text : null,
+                        vote.CustomAnswer
+                    })
+                    .ToListAsync(cancellationToken);
+                var funVoteRows = await _context.UserFunCardVotes.AsNoTracking()
+                    .Where(vote => checkVoteIds.Contains(vote.Id))
+                    .Select(vote => new
+                    {
+                        vote.Id,
+                        Option = vote.FunCardOption != null ? vote.FunCardOption.Text : null,
+                        vote.CustomAnswer
+                    })
+                    .ToListAsync(cancellationToken);
+                foreach (var vote in checkVoteRows.Concat(funVoteRows))
+                {
+                    checkVotes[vote.Id] = (vote.Option, vote.CustomAnswer);
+                }
+            }
 
             foreach (var row in rows)
             {
@@ -792,6 +840,25 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                         cancellationToken);
             }
 
+            if (contentType == ShareContentType.FunCard)
+            {
+                var funOwnerId = await _context.UserFunCards.AsNoTracking()
+                    .Where(item => item.Id == contentId)
+                    .Select(item => (Guid?)item.UserId)
+                    .FirstOrDefaultAsync(cancellationToken);
+                if (funOwnerId is null)
+                {
+                    return 0;
+                }
+
+                return await _context.UserFunCardVotes.AsNoTracking()
+                    .CountAsync(
+                        vote => vote.UserFunCardId == contentId
+                                && vote.VoterId != funOwnerId
+                                && vote.Reason != null,
+                        cancellationToken);
+            }
+
             var checkOwnerId = await _context.UserChecks.AsNoTracking()
                 .Where(item => item.Id == contentId)
                 .Select(item => (Guid?)item.UserId)
@@ -853,6 +920,35 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                     .Select(item => (Guid?)item.Id)
                     .FirstOrDefaultAsync(cancellationToken);
                 return topId == vote.VoteId;
+            }
+
+            if (vote.ContentType == ShareContentType.FunCard)
+            {
+                var own = await _context.UserFunCardVotes
+                    .AsNoTracking()
+                    .Where(item => item.Id == vote.VoteId)
+                    .Select(item => new { item.FunCardOptionId })
+                    .FirstOrDefaultAsync(cancellationToken);
+                if (own is null)
+                {
+                    return false;
+                }
+
+                var funVotes = _context.UserFunCardVotes
+                    .AsNoTracking()
+                    .Where(item => item.UserFunCardId == vote.ContentId
+                                   && item.VoterId != vote.OwnerId
+                                   && item.Reason != null
+                                   && item.VoterRole == VoterRole.User);
+                funVotes = own.FunCardOptionId is null
+                    ? funVotes.Where(item => item.CustomAnswer != null)
+                    : funVotes.Where(item => item.FunCardOptionId == own.FunCardOptionId);
+                var topFunId = await funVotes
+                    .OrderByDescending(item => item.CreatedAt)
+                    .ThenByDescending(item => item.Id)
+                    .Select(item => (Guid?)item.Id)
+                    .FirstOrDefaultAsync(cancellationToken);
+                return topFunId == vote.VoteId;
             }
 
             var checkVote = await _context.UserCheckVotes
@@ -1077,6 +1173,23 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                     .AsNoTracking()
                     .Where(item => item.Id == conversation.VoteId)
                     .Select(item => new { Option = item.PollOption != null ? item.PollOption.Text : null, item.CustomAnswer, item.Reason })
+                    .FirstOrDefaultAsync(cancellationToken);
+                context.SelectedOption = vote?.Option ?? vote?.CustomAnswer;
+                context.Reason = vote?.Reason;
+            }
+            else if (conversation.ContentType == ShareContentType.FunCard)
+            {
+                var card = await _context.UserFunCards
+                    .AsNoTracking()
+                    .Where(item => item.Id == conversation.ContentId)
+                    .Select(item => new { item.FunCard.Title, item.FunCard.Question })
+                    .FirstOrDefaultAsync(cancellationToken);
+                context.Title = card?.Title;
+                context.Question = card?.Question;
+                var vote = await _context.UserFunCardVotes
+                    .AsNoTracking()
+                    .Where(item => item.Id == conversation.VoteId)
+                    .Select(item => new { Option = item.FunCardOption != null ? item.FunCardOption.Text : null, item.CustomAnswer, item.Reason })
                     .FirstOrDefaultAsync(cancellationToken);
                 context.SelectedOption = vote?.Option ?? vote?.CustomAnswer;
                 context.Reason = vote?.Reason;

@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Text;
 using Microsoft.IdentityModel.Tokens;
 using Yakku.Application.Auth.Interfaces;
+using Yakku.Application.Diagnostics;
 
 namespace Yakku.Application.Auth.Services
 {
@@ -30,26 +31,29 @@ namespace Yakku.Application.Auth.Services
 
         public string CreateAccessToken(Guid userId, Guid sessionId, TimeSpan lifetime)
         {
-            var now = DateTime.UtcNow;
-            var claims = new[]
+            var token = AuthPerf.MeasureDetail("Jwt.ClaimsPreparation", () =>
             {
-                new Claim(JwtRegisteredClaimNames.Sub, userId.ToString()),
-                new Claim(ClaimTypes.NameIdentifier, userId.ToString()),
-                new Claim(AuthClaimTypes.SessionId, sessionId.ToString()),
-                new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
-            };
+                var now = DateTime.UtcNow;
+                var claims = new[]
+                {
+                    new Claim(JwtRegisteredClaimNames.Sub, userId.ToString()),
+                    new Claim(ClaimTypes.NameIdentifier, userId.ToString()),
+                    new Claim(AuthClaimTypes.SessionId, sessionId.ToString()),
+                    new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
+                };
 
-            var credentials = new SigningCredentials(
-                new SymmetricSecurityKey(_signingKey),
-                SecurityAlgorithms.HmacSha256);
+                var credentials = new SigningCredentials(
+                    new SymmetricSecurityKey(_signingKey),
+                    SecurityAlgorithms.HmacSha256);
 
-            var token = new JwtSecurityToken(
-                claims: claims,
-                notBefore: now,
-                expires: now.Add(lifetime),
-                signingCredentials: credentials);
+                return new JwtSecurityToken(
+                    claims: claims,
+                    notBefore: now,
+                    expires: now.Add(lifetime),
+                    signingCredentials: credentials);
+            });
 
-            return new JwtSecurityTokenHandler().WriteToken(token);
+            return AuthPerf.MeasureDetail("Jwt.Signing", () => new JwtSecurityTokenHandler().WriteToken(token));
         }
 
         public string CreateAdminAccessToken(Guid adminId, Guid sessionId, string email)

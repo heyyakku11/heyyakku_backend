@@ -17,7 +17,7 @@ namespace Yakku.Application.CardShares.Validators
 
             RuleFor(x => x.ShareRoute)
                 .Must(value => value is { } route && Enum.IsDefined(typeof(CardShareRoute), route))
-                .WithMessage("Share route must be 0 (instagram), 1 (whatsapp), 2 (snapchat) or 3 (facebook).");
+                .WithMessage("Share route must be 0 (instagram), 1 (whatsapp), 2 (snapchat), 3 (facebook) or 4 (copy link).");
         }
     }
 }

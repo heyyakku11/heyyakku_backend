@@ -64,7 +64,7 @@ namespace Yakku.Infrastructure.Persistence.Configurations
                 .IsRequired(false)
                 .OnDelete(DeleteBehavior.Cascade);
 
-            builder.HasOne(x => x.Check)
+            builder.HasOne(x => x.FunCard)
                 .WithMany()
                 .HasForeignKey(x => x.FunCardId)
                 .IsRequired(false)

@@ -4,6 +4,8 @@ using Yakku.API.Auth;
 using Yakku.Application.Checks.DTOs;
 using Yakku.Application.Checks.Interfaces;
 using Yakku.Application.Common.Responses;
+using Yakku.Application.Reasons.DTOs;
+using Yakku.Application.Reasons.Interfaces;
 
 namespace Yakku.API.Controllers
 {
@@ -14,10 +16,14 @@ namespace Yakku.API.Controllers
     public class FunCardsController : ControllerBase
     {
         private readonly IFunCardService _service;
+        private readonly IUserFunCardService _mine;
+        private readonly IReasonService _reasons;
 
-        public FunCardsController(IFunCardService service)
+        public FunCardsController(IFunCardService service, IUserFunCardService mine, IReasonService reasons)
         {
             _service = service;
+            _mine = mine;
+            _reasons = reasons;
         }
 
         [AllowAnonymous]
@@ -68,6 +74,103 @@ namespace Yakku.API.Controllers
         {
             var result = await _service.MakeAsync(User.GetRequiredUserId(), request, cancellationToken);
             return StatusCode(StatusCodes.Status201Created, ApiResponse.Ok(result, "Card created successfully"));
+        }
+
+        [HttpGet("mine")]
+        [EndpointSummary("List My Fun Cards")]
+        [EndpointDescription("Cursor page of fun cards the signed-in user has made (summary fields), newest first.")]
+        [ProducesResponseType(typeof(ApiResponse<List<UserCheckResponse>>), StatusCodes.Status200OK)]
+        public async Task<IActionResult> GetMine([FromQuery] string? cursor, CancellationToken cancellationToken)
+        {
+            var result = await _mine.GetMineAsync(User.GetRequiredUserId(), cursor, cancellationToken);
+            return Ok(ApiResponse.Ok(result.Items, "Your fun cards retrieved successfully", result.Meta));
+        }
+
+        [HttpGet("mine/{id:guid}")]
+        [EndpointSummary("Get My Fun Card")]
+        [EndpointDescription("One made fun card the signed-in user owns, with options and tallies when results are unlocked. 404 when it does not exist or is not yours.")]
+        [ProducesResponseType(typeof(ApiResponse<UserCheckResponse>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> GetMineById(Guid id, CancellationToken cancellationToken)
+        {
+            var result = await _mine.GetMineByIdAsync(id, User.GetRequiredUserId(), cancellationToken);
+            return Ok(ApiResponse.Ok(result, "Card retrieved successfully"));
+        }
+
+        [HttpPut("mine/{id:guid}/answer")]
+        [HttpPatch("mine/{id:guid}")]
+        [HttpPatch("mine/{id:guid}/answer")]
+        [EndpointSummary("Edit My Fun Card Answer")]
+        [EndpointDescription("Changes the owner's own answer while the card is still editable (draft). Once the owner has shared it the card is active and the answer is locked (409).")]
+        [ProducesResponseType(typeof(ApiResponse<UserCheckResponse>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
+        public async Task<IActionResult> EditMyAnswer(Guid id, [FromBody] CastCheckVoteRequest request, CancellationToken cancellationToken)
+        {
+            var result = await _mine.EditMyAnswerAsync(id, User.GetRequiredUserId(), request, cancellationToken);
+            return Ok(ApiResponse.Ok(result, "Answer updated successfully"));
+        }
+
+        [HttpPost("mine/{id:guid}/reshare")]
+        [EndpointSummary("Reshare My Fun Card")]
+        [ProducesResponseType(typeof(ApiResponse<UserCheckResponse>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
+        public async Task<IActionResult> ReshareMine(Guid id, CancellationToken cancellationToken)
+        {
+            var result = await _mine.ReshareMineAsync(id, User.GetRequiredUserId(), cancellationToken);
+            return Ok(ApiResponse.Ok(result, "Card reshared successfully"));
+        }
+
+        [HttpPost("mine/{id:guid}/close")]
+        [EndpointSummary("Close My Fun Card")]
+        [ProducesResponseType(typeof(ApiResponse<UserCheckResponse>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]
+        public async Task<IActionResult> CloseMine(Guid id, CancellationToken cancellationToken)
+        {
+            var result = await _mine.CloseMineAsync(id, User.GetRequiredUserId(), cancellationToken);
+            return Ok(ApiResponse.Ok(result, "Card closed successfully"));
+        }
+
+        [HttpDelete("mine/{id:guid}")]
+        [EndpointSummary("Delete My Fun Card")]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status200OK)]
+        public async Task<IActionResult> DeleteMine(Guid id, CancellationToken cancellationToken)
+        {
+            await _mine.DeleteMineAsync(id, User.GetRequiredUserId(), cancellationToken);
+            return Ok(ApiResponse.Ok<object?>(null, "Card deleted successfully"));
+        }
+
+        [HttpGet("mine/{id:guid}/options/{optionId:guid}/reasons")]
+        [EndpointSummary("List Reasons For A Fun Card Option")]
+        [EndpointDescription("Same as the check option reasons endpoint, for a made fun card the signed-in user owns. 404 when it is not yours or the option is not on it.")]
+        [ProducesResponseType(typeof(ApiResponse<ReasonListResponse>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> GetOptionReasons(Guid id, Guid optionId, CancellationToken cancellationToken)
+        {
+            var reasons = await _reasons.GetFunCardOptionReasonsAsync(id, User.GetRequiredUserId(), optionId, cancellationToken);
+            return Ok(ApiResponse.Ok(reasons, "Reasons retrieved successfully"));
+        }
+
+        [HttpGet("mine/{id:guid}/custom-answers")]
+        [EndpointSummary("List Fun Card Custom Answers")]
+        [EndpointDescription("Same as the check custom answers endpoint, for a made fun card the signed-in user owns.")]
+        [ProducesResponseType(typeof(ApiResponse<CustomAnswerListResponse>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> GetCustomAnswers(Guid id, CancellationToken cancellationToken)
+        {
+            var answers = await _reasons.GetFunCardCustomAnswersAsync(id, User.GetRequiredUserId(), cancellationToken);
+            return Ok(ApiResponse.Ok(answers, "Custom answers retrieved successfully"));
+        }
+
+        [HttpPost("mine/{id:guid}/reasons/{reasonId:guid}/report")]
+        [EndpointSummary("Report A Fun Card Reason")]
+        [EndpointDescription("Same as the check reason report endpoint, for a made fun card the signed-in user owns.")]
+        [ProducesResponseType(typeof(ApiResponse<ReasonReportResponse>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> ReportReason(Guid id, Guid reasonId, [FromBody] ReportReasonRequest? request, CancellationToken cancellationToken)
+        {
+            var result = await _reasons.ReportFunCardReasonAsync(id, User.GetRequiredUserId(), reasonId, request, cancellationToken);
+            return Ok(ApiResponse.Ok(result, "Reason reported"));
         }
     }
 }

@@ -1,3 +1,4 @@
+using System.Net;
 using System.Security.Claims;
 using System.Text;
 using System.Threading.RateLimiting;
@@ -68,8 +69,18 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
     options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
     options.ForwardLimit = proxyHops;
-    options.KnownIPNetworks.Clear();
-    options.KnownProxies.Clear();
+
+    // In development, trust localhost for X-Forwarded-For headers (useful for load testing with different IPs)
+    if (builder.Environment.IsDevelopment())
+    {
+        options.KnownProxies.Add(System.Net.IPAddress.Parse("127.0.0.1"));
+        options.KnownProxies.Add(System.Net.IPAddress.Parse("::1"));
+    }
+    else
+    {
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
+    }
 });
 
 builder.Services.AddControllers()
@@ -143,6 +154,15 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     });
 
 builder.Services.AddSingleton<PollAuditInterceptor>();
+
+// OTP route timing diagnostics (console logs only). Off unless AuthPerf:Enabled is true.
+builder.Services.Configure<Yakku.Application.Diagnostics.AuthPerfOptions>(
+    builder.Configuration.GetSection(Yakku.Application.Diagnostics.AuthPerfOptions.SectionName));
+builder.Services.AddHostedService<Yakku.API.Diagnostics.AuthPerfRuntimeSampler>();
+builder.Services.AddSingleton<AuthPerfConnectionInterceptor>();
+builder.Services.AddSingleton<AuthPerfCommandInterceptor>();
+builder.Services.AddSingleton<AuthPerfTransactionInterceptor>();
+builder.Services.AddSingleton<AuthPerfSaveChangesInterceptor>();
 builder.Services.AddDbContext<YakkuDbContext>((serviceProvider, options) =>
 {
     var connectionString = serviceProvider.GetRequiredService<IConfiguration>()
@@ -154,7 +174,12 @@ builder.Services.AddDbContext<YakkuDbContext>((serviceProvider, options) =>
     }
 
     options.UseNpgsql(PostgresConnection.Normalize(connectionString))
-        .AddInterceptors(serviceProvider.GetRequiredService<PollAuditInterceptor>());
+        .AddInterceptors(
+            serviceProvider.GetRequiredService<PollAuditInterceptor>(),
+            serviceProvider.GetRequiredService<AuthPerfConnectionInterceptor>(),
+            serviceProvider.GetRequiredService<AuthPerfCommandInterceptor>(),
+            serviceProvider.GetRequiredService<AuthPerfTransactionInterceptor>(),
+            serviceProvider.GetRequiredService<AuthPerfSaveChangesInterceptor>());
 });
 
 builder.Services.AddEndpointsApiExplorer();
@@ -204,29 +229,24 @@ builder.Services.AddRateLimiter(options =>
                 ]),
             token);
     };
-    // OTP send costs real money (one SMS) and verify is the guessing surface; both are limited per client address
-    // on top of the per-phone cooldown, hourly send cap and attempt limit enforced in Redis.
-    options.AddPolicy("otp-send", httpContext => FixedWindow(httpContext, OperationalSettings.Otp.SendRateLimitPerMinute));
-    options.AddPolicy("otp-verify", httpContext => FixedWindow(httpContext, OperationalSettings.Otp.VerifyRateLimitPerMinute));
-    options.AddPolicy("media-upload", httpContext => FixedWindow(httpContext, permitLimit: 20));
-    options.AddPolicy("poll-votes", httpContext => FixedWindow(httpContext, permitLimit: 30));
-    // Admin register, secret code, email link, password reset and login are brute-force targets.
-    options.AddPolicy("admin-auth", httpContext => FixedWindow(httpContext, permitLimit: adminSecurity.LoginRateLimitPerMinute));
-    // Reusing a valid guest and creating one share this limit, so a single address cannot mint guests in bulk.
-    var guestCreateLimit = OperationalSettings.Guests.CreateRateLimitPerMinute;
-    options.AddPolicy("device-write", httpContext => FixedWindow(httpContext, OperationalSettings.Devices.WriteRateLimitPerMinute));
-    options.AddPolicy("device-read", httpContext => FixedWindow(httpContext, OperationalSettings.Devices.ReadRateLimitPerMinute));
-    options.AddPolicy("guest-create",httpContext => FixedWindow(httpContext, permitLimit: guestCreateLimit));
-    options.AddPolicy("anonymous-name-regenerate", httpContext => FixedWindow(httpContext, OperationalSettings.AnonymousNames.RegenerateRateLimitPerMinute));
-    options.AddPolicy("card-share-write", httpContext => FixedWindow(httpContext, permitLimit: 60));
-    // Writes (send, mark-read, start/close/block, unlock) share one bucket per user.
-    // 500 allows Love free-flow chat without repeated 429s; mark-read still shares this.
-    options.AddPolicy("ask-back-write", httpContext => FixedWindow(httpContext, permitLimit: 500));
-    // Reads (get conversation / messages / list / access) — high enough that a
-    // refresh after each send does not trip the limiter before writes do.
-    options.AddPolicy("ask-back-read", httpContext => FixedWindow(httpContext, permitLimit: 1000));
-    options.AddPolicy("payments-write", httpContext => FixedWindow(httpContext, permitLimit: 20));
-    options.AddPolicy("payments-read", httpContext => FixedWindow(httpContext, permitLimit: 60));
+    // Global rate limiting policies
+    options.AddPolicy("global-per-ip", httpContext => RateLimitPerIp(httpContext, RateLimitingSettings.GlobalPerIpRequestsPerMinute));
+    options.AddPolicy("global-per-user", httpContext => RateLimitPerUser(httpContext, RateLimitingSettings.GlobalPerUserRequestsPerMinute));
+
+    // Endpoint-specific rate limiting policies
+    options.AddPolicy("otp-send", httpContext => FixedWindow(httpContext, RateLimitingSettings.OtpSendRequestsPerMinute));
+    options.AddPolicy("otp-verify", httpContext => FixedWindow(httpContext, RateLimitingSettings.OtpVerifyRequestsPerMinute));
+    options.AddPolicy("poll-votes", httpContext => FixedWindow(httpContext, RateLimitingSettings.PollVotesRequestsPerMinute));
+    options.AddPolicy("admin-auth", httpContext => FixedWindow(httpContext, adminSecurity.LoginRateLimitPerMinute));
+    options.AddPolicy("device-write", httpContext => FixedWindow(httpContext, RateLimitingSettings.DeviceWriteRequestsPerMinute));
+    options.AddPolicy("device-read", httpContext => FixedWindow(httpContext, RateLimitingSettings.DeviceReadRequestsPerMinute));
+    options.AddPolicy("guest-create", httpContext => FixedWindow(httpContext, RateLimitingSettings.GuestCreateRequestsPerMinute));
+    options.AddPolicy("anonymous-name-regenerate", httpContext => FixedWindow(httpContext, RateLimitingSettings.AnonymousNameRegenerateRequestsPerMinute));
+    options.AddPolicy("card-share-write", httpContext => FixedWindow(httpContext, RateLimitingSettings.CardShareWriteRequestsPerMinute));
+    options.AddPolicy("ask-back-write", httpContext => FixedWindow(httpContext, RateLimitingSettings.AskBackWriteRequestsPerMinute));
+    options.AddPolicy("ask-back-read", httpContext => FixedWindow(httpContext, RateLimitingSettings.AskBackReadRequestsPerMinute));
+    options.AddPolicy("payments-write", httpContext => FixedWindow(httpContext, RateLimitingSettings.PaymentsWriteRequestsPerMinute));
+    options.AddPolicy("payments-read", httpContext => FixedWindow(httpContext, RateLimitingSettings.PaymentsReadRequestsPerMinute));
 });
 
 builder.Services.AddApplication();
@@ -259,7 +279,21 @@ if (corsOrigins.Length > 0)
 
 var app = builder.Build();
 
+{
+    var authPerfOptions = app.Services.GetRequiredService<Microsoft.Extensions.Options.IOptions<Yakku.Application.Diagnostics.AuthPerfOptions>>().Value;
+    Yakku.Application.Diagnostics.AuthPerf.Configure(authPerfOptions, app.Services.GetRequiredService<ILoggerFactory>());
+}
+
+// First in the pipeline so the timing includes the rate limiter, auth and model binding. No-op unless enabled.
+app.UseMiddleware<AuthPerfMiddleware>();
 app.UseForwardedHeaders();
+
+// Skip global rate limiting middleware in development (for performance testing)
+if (!app.Environment.IsDevelopment())
+{
+    app.UseMiddleware<GlobalRateLimitingMiddleware>();
+}
+
 app.UseMiddleware<SecurityHeadersMiddleware>(app.Environment.IsDevelopment());
 app.UseExceptionHandler();
 app.UseMiddleware<RequestMonitoringMiddleware>(TimeSpan.FromMilliseconds(OperationalSettings.Monitoring.SlowRequestThresholdMs));
@@ -304,6 +338,38 @@ if (autoMigrate)
 }
 
 app.Run();
+
+static RateLimitPartition<string> RateLimitPerIp(HttpContext httpContext, int permitLimit)
+{
+    var ipAddress = httpContext.Connection.RemoteIpAddress?.ToString() ?? "anonymous";
+
+    return RateLimitPartition.GetFixedWindowLimiter(
+        ipAddress,
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = permitLimit,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0
+        });
+}
+
+static RateLimitPartition<string> RateLimitPerUser(HttpContext httpContext, int permitLimit)
+{
+    var userId = httpContext.User.FindFirstValue(ClaimTypes.NameIdentifier)
+        ?? httpContext.User.FindFirstValue("sub");
+    var key = string.IsNullOrWhiteSpace(userId)
+        ? httpContext.Connection.RemoteIpAddress?.ToString() ?? "anonymous"
+        : userId;
+
+    return RateLimitPartition.GetFixedWindowLimiter(
+        key,
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = permitLimit,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0
+        });
+}
 
 static RateLimitPartition<string> FixedWindow(HttpContext httpContext, int permitLimit)
 {

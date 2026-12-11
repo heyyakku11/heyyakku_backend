@@ -112,7 +112,6 @@ namespace Yakku.Application.Checks.Services
         public async Task<UserCheckResponse> MakeAsync(
             Guid userId,
             MakeCheckRequest request,
-            bool requireFun = false,
             CancellationToken cancellationToken = default)
         {
             if (request.CheckId == Guid.Empty)
@@ -135,11 +134,6 @@ namespace Yakku.Application.Checks.Services
             // Only checks that are already live can be made; upcoming ones stay hidden until their week.
             var check = await _repository.GetLiveByIdAsync(request.CheckId, CheckWeek.Current(), cancellationToken)
                 ?? throw CheckExceptions.NotFound();
-            if (check.IsFun != requireFun)
-            {
-                throw CheckExceptions.NotFound();
-            }
-
             var used = await _repository.GetUserChecksByCheckAsync(userId, cancellationToken);
             if (used.ContainsKey(check.Id))
             {
@@ -148,9 +142,8 @@ namespace Yakku.Application.Checks.Services
 
             for (var attempt = 0; attempt < ShareCodeAttempts; attempt++)
             {
-                // Every made card (weekly check or fun card) stays open for 24 hours, unless its owner closes it sooner.
-                var expiresAt = DateTime.UtcNow + UserCheck.MadeCardLifetime;
-                var userCheck = UserCheck.Create(userId, check.Id, ShareCodeGenerator.New(), expiresAt);
+                // A made check starts as a draft with no expiry; sharing it activates it and starts the 24 hour clock.
+                var userCheck = UserCheck.Create(userId, check.Id, ShareCodeGenerator.New());
 
                 // The maker's own answer is saved together with the check, so a check is never used without one.
                 var ownerAnswer = BuildVote(userCheck.Id, check, userId, answer);
@@ -166,7 +159,7 @@ namespace Yakku.Application.Checks.Services
                         ResponseCacheKeys.AfterUserMadeCard(
                             userId,
                             CheckWeek.Current(),
-                            check.IsFun ? check.CardThemeId : null),
+                            null),
                         cancellationToken);
 
                     var saved = await _repository.GetUserCheckByIdAsync(userCheck.Id, cancellationToken)
@@ -233,6 +226,41 @@ namespace Yakku.Application.Checks.Services
                 Items = mapped,
                 Meta = PaginationMeta.ForCursor(PollCursor.PageSize, nextCursor, hasMore)
             };
+        }
+
+        public async Task<UserCheckResponse> EditMyAnswerAsync(
+            Guid userCheckId,
+            Guid userId,
+            CastCheckVoteRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            await _voteValidator.ValidateAndThrowAsync(request, cancellationToken);
+
+            var item = await _repository.GetOwnedUserCheckForUpdateAsync(userCheckId, userId, cancellationToken)
+                ?? throw CheckExceptions.NotFound();
+            if (!item.IsEditable)
+            {
+                throw CheckExceptions.NotEditable();
+            }
+
+            var card = await _repository.GetUserCheckByIdAsync(userCheckId, cancellationToken)
+                ?? throw CheckExceptions.NotFound();
+            var answer = BuildVote(userCheckId, card.Check, userId, request);
+            var existing = await _repository.GetOwnerVoteForUpdateAsync(userCheckId, userId, cancellationToken)
+                ?? throw CheckExceptions.NotFound();
+
+            // Replace the owner's answer; the activation update only flips editable cards, so a share racing this
+            // edit either wins (this edit is rejected on save below) or loses (the edit lands first).
+            existing.ReplaceAnswer(answer.CheckOptionId, answer.CustomAnswer, answer.Reason);
+            if (!await _repository.TryReplaceOwnerAnswerAsync(existing, cancellationToken))
+            {
+                throw CheckExceptions.NotEditable();
+            }
+
+            await InvalidateShareAsync(item.ShareCode, userId, cancellationToken);
+            var updated = await _repository.GetUserCheckByIdAsync(userCheckId, cancellationToken)
+                ?? throw CheckExceptions.NotFound();
+            return await MapUserCheckAsync(updated, userId, cancellationToken);
         }
 
         public async Task<UserCheckResponse> GetMineByIdAsync(
@@ -335,7 +363,8 @@ namespace Yakku.Application.Checks.Services
                 ?? throw CheckExceptions.NotFound();
 
             // A card whose owner blocked the voter reads exactly like a closed one.
-            if (item.IsClosed
+            if (item.Status != CardStatus.Active
+                || item.IsClosed
                 || (item.UserId != userId
                     && _blocks is not null
                     && await _blocks.IsBlockedAsync(item.UserId, userId, cancellationToken)))
@@ -412,7 +441,7 @@ namespace Yakku.Application.Checks.Services
                 CheckType = theme.CheckType,
                 Theme = theme,
                 Id = check.Id,
-                WeekStart = check.LiveWeekStart ?? default,
+                WeekStart = check.LiveWeekStart,
                 Title = check.Title,
                 Question = check.Question,
                 BackgroundColor = theme.Config.BackgroundColor,
@@ -484,6 +513,8 @@ namespace Yakku.Application.Checks.Services
                 Question = item.Check.Question,
                 BackgroundColor = theme.Config.BackgroundColor,
                 ShareCode = item.ShareCode,
+                Status = item.Status.ToString().ToUpperInvariant(),
+                IsEditable = item.IsEditable,
                 ExpiresAt = item.ExpiresAt,
                 IsClosed = item.IsClosed,
                 ClosedAt = item.ClosedAt,

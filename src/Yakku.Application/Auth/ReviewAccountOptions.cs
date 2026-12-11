@@ -1,18 +1,31 @@
+
 namespace Yakku.Application.Auth
 {
     /// <summary>
-    /// A single, config-driven test account (for app-store reviewers): one phone number that signs in with a fixed
-    /// 6-digit code and is never sent an SMS. Bound from <c>Otp:ReviewAccount:*</c> (environment variables
-    /// <c>Otp__ReviewAccount__Enabled</c>, <c>__PhoneNumber</c>, <c>__Code</c>). Off unless <c>Enabled</c> is true.
-    /// The code is a secret: it never appears in <see cref="ToString"/>, logs or validation messages.
+    /// Config-driven review/test accounts that authenticate using one shared
+    /// fixed OTP and never receive SMS messages.
+    ///
+    /// Bound from Otp:ReviewAccount:*
+    ///
+    /// Environment variables:
+    /// Otp__ReviewAccount__Enabled
+    /// Otp__ReviewAccount__PhoneNumber
+    /// Otp__ReviewAccount__Code
+    ///
+    /// PhoneNumber accepts multiple comma-separated Indian mobile numbers.
     /// </summary>
     public sealed class ReviewAccountOptions
     {
         public const string SectionName = "Otp:ReviewAccount";
 
-        public const string EnabledVariable = "Otp__ReviewAccount__Enabled";
-        public const string PhoneNumberVariable = "Otp__ReviewAccount__PhoneNumber";
-        public const string CodeVariable = "Otp__ReviewAccount__Code";
+        public const string EnabledVariable =
+            "Otp__ReviewAccount__Enabled";
+
+        public const string PhoneNumberVariable =
+            "Otp__ReviewAccount__PhoneNumber";
+
+        public const string CodeVariable =
+            "Otp__ReviewAccount__Code";
 
         private readonly List<string> _errors = [];
 
@@ -20,40 +33,64 @@ namespace Yakku.Application.Auth
         {
         }
 
-        /// <summary>The default: no review account, every number follows the normal OTP flow.</summary>
+        /// <summary>
+        /// No review accounts. Normal OTP authentication applies to everyone.
+        /// </summary>
         public static ReviewAccountOptions Disabled { get; } = new();
 
         public bool Enabled { get; private init; }
 
-        /// <summary>The review phone number in normalised E.164 form (+91 and ten digits). Empty when disabled.</summary>
+        /// <summary>
+        /// All configured review phone numbers in normalized E.164 format.
+        /// Empty when disabled.
+        /// </summary>
+        public IReadOnlyList<string> PhoneNumbers { get; private init; }
+            = Array.Empty<string>();
+
+        /// <summary>
+        /// Backward-compatible property containing the first configured
+        /// review phone number. Empty when disabled.
+        /// </summary>
         public string PhoneNumber { get; private init; } = string.Empty;
 
-        /// <summary>The fixed OTP. Server-side only.</summary>
+        /// <summary>
+        /// Shared fixed OTP for all configured review accounts.
+        /// Server-side only.
+        /// </summary>
         public string Code { get; private init; } = string.Empty;
 
         public IReadOnlyList<string> Errors => _errors;
 
         /// <summary>
-        /// Builds the options from raw setting values. Values are only inspected when the account is enabled, so a
-        /// half-filled but disabled section never stops the app from starting.
+        /// Builds validated options from raw configuration values.
+        /// Multiple comma-separated phone numbers are supported.
         /// </summary>
-        public static ReviewAccountOptions Create(string? enabled, string? phoneNumber, string? code)
+        public static ReviewAccountOptions Create(
+            string? enabled,
+            string? phoneNumber,
+            string? code)
         {
             var errors = new List<string>();
 
             var isEnabled = false;
             var enabledRaw = Clean(enabled);
+
             if (enabledRaw is not null)
             {
                 switch (enabledRaw.ToLowerInvariant())
                 {
-                    case "true" or "1":
+                    case "true":
+                    case "1":
                         isEnabled = true;
                         break;
-                    case "false" or "0":
+
+                    case "false":
+                    case "0":
                         break;
+
                     default:
-                        errors.Add($"{EnabledVariable} must be true or false.");
+                        errors.Add(
+                            $"{EnabledVariable} must be true or false.");
                         break;
                 }
             }
@@ -62,45 +99,103 @@ namespace Yakku.Application.Auth
             {
                 var invalid = new ReviewAccountOptions();
                 invalid._errors.AddRange(errors);
-                return errors.Count == 0 ? Disabled : invalid;
+
+                return errors.Count == 0
+                    ? Disabled
+                    : invalid;
             }
 
-            var normalizedPhone = string.Empty;
+            var normalizedPhoneNumbers = new List<string>();
+
             var phoneRaw = Clean(phoneNumber);
-            if (phoneRaw is null
-                || !PhoneNumberNormalizer.TryNormalize(phoneRaw, out normalizedPhone)
-                || !IndianMobileNumber.IsValid(normalizedPhone))
+
+            if (phoneRaw is null)
             {
-                errors.Add($"{PhoneNumberVariable} must be an Indian mobile number in the form +91 followed by ten digits.");
-                normalizedPhone = string.Empty;
+                errors.Add(
+                    $"{PhoneNumberVariable} must contain at least one valid Indian mobile number.");
+            }
+            else
+            {
+                var configuredNumbers = phoneRaw.Split(
+                    ',',
+                    StringSplitOptions.RemoveEmptyEntries |
+                    StringSplitOptions.TrimEntries);
+
+                if (configuredNumbers.Length == 0)
+                {
+                    errors.Add(
+                        $"{PhoneNumberVariable} must contain at least one valid Indian mobile number.");
+                }
+                else
+                {
+                    var uniqueNumbers = new HashSet<string>(
+                        StringComparer.Ordinal);
+
+                    foreach (var configuredNumber in configuredNumbers)
+                    {
+                        if (!PhoneNumberNormalizer.TryNormalize(
+                                configuredNumber,
+                                out var normalizedPhone)
+                            || !IndianMobileNumber.IsValid(normalizedPhone))
+                        {
+                            errors.Add(
+                                $"{PhoneNumberVariable} contains an invalid Indian mobile number. Each number must be in the form +91 followed by ten digits.");
+
+                            continue;
+                        }
+
+                        // Avoid duplicate review accounts.
+                        if (uniqueNumbers.Add(normalizedPhone))
+                        {
+                            normalizedPhoneNumbers.Add(normalizedPhone);
+                        }
+                    }
+                }
             }
 
             var codeRaw = Clean(code) ?? string.Empty;
-            if (codeRaw.Length != OtpOptions.Length || codeRaw.Any(character => character is < '0' or > '9'))
+
+            if (codeRaw.Length != OtpOptions.Length
+                || codeRaw.Any(
+                    character => character is < '0' or > '9'))
             {
-                errors.Add($"{CodeVariable} must be exactly {OtpOptions.Length} digits.");
+                errors.Add(
+                    $"{CodeVariable} must be exactly {OtpOptions.Length} digits.");
+
                 codeRaw = string.Empty;
             }
 
             var options = new ReviewAccountOptions
             {
                 Enabled = true,
-                PhoneNumber = normalizedPhone,
+                PhoneNumbers = normalizedPhoneNumbers.AsReadOnly(),
+                PhoneNumber = normalizedPhoneNumbers.FirstOrDefault()
+                    ?? string.Empty,
                 Code = codeRaw
             };
+
             options._errors.AddRange(errors);
+
             return options;
         }
 
-        /// <summary>True when the review account is on and this normalised number is the review number.</summary>
+        /// <summary>
+        /// Returns true when the supplied normalized phone number belongs
+        /// to any configured review account.
+        /// </summary>
         public bool IsReviewAccount(string normalizedPhoneNumber)
         {
             return Enabled
                 && _errors.Count == 0
-                && string.Equals(PhoneNumber, normalizedPhoneNumber, StringComparison.Ordinal);
+                && PhoneNumbers.Contains(
+                    normalizedPhoneNumber,
+                    StringComparer.Ordinal);
         }
 
-        /// <summary>Stops the application from starting on bad configuration. Messages name variables, never values.</summary>
+        /// <summary>
+        /// Prevents application startup with invalid review account settings.
+        /// Error messages never expose configured phone numbers or OTP values.
+        /// </summary>
         public void ThrowIfInvalid()
         {
             if (_errors.Count == 0)
@@ -109,19 +204,31 @@ namespace Yakku.Application.Auth
             }
 
             throw new InvalidOperationException(
-                "Invalid review account configuration. " + string.Join(" ", _errors)
+                "Invalid review account configuration. "
+                + string.Join(" ", _errors)
                 + $" Fix the values, or set {EnabledVariable}=false to turn the review account off.");
         }
 
         public override string ToString()
         {
-            return $"ReviewAccountOptions {{ Enabled = {Enabled}, PhoneConfigured = {PhoneNumber.Length > 0}, CodeConfigured = {Code.Length > 0} }}";
+            return
+                $"ReviewAccountOptions {{ " +
+                $"Enabled = {Enabled}, " +
+                $"PhoneNumbersConfigured = {PhoneNumbers.Count}, " +
+                $"CodeConfigured = {Code.Length > 0} }}";
         }
 
         private static string? Clean(string? value)
         {
-            var trimmed = value?.Trim().Trim('"').Trim('\'').Trim();
-            return string.IsNullOrEmpty(trimmed) ? null : trimmed;
+            var trimmed = value?
+                .Trim()
+                .Trim('"')
+                .Trim('\'')
+                .Trim();
+
+            return string.IsNullOrEmpty(trimmed)
+                ? null
+                : trimmed;
         }
     }
 }

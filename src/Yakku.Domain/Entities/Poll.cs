@@ -11,13 +11,19 @@ namespace Yakku.Domain.Entities
         public string ShareCode { get; private set; } = string.Empty;
         public string Question { get; private set; } = string.Empty;
         public PollContentType ContentType { get; private set; }
-        public PollStatus Status { get; private set; }
+        public CardStatus Status { get; private set; }
         public DateTime? ExpiresAt { get; private set; }
         public DateTime CreatedAt { get; private set; }
 
         /// <summary>When the owner closed it; null while it is open (or if it only ran out of time).</summary>
         public DateTime? ClosedAt { get; private set; }
         public DateTime UpdatedAt { get; private set; }
+
+        /// <summary>Client-supplied key that makes creation idempotent per creator; null when the client sent none.</summary>
+        public string? IdempotencyKey { get; private set; }
+
+        /// <summary>SHA-256 (hex) of the normalized create request, to tell a retry from a different request reusing the key.</summary>
+        public string? RequestHash { get; private set; }
 
         public User Creator { get; private set; } = null!;
         public ICollection<PollOption> Options { get; private set; } = new List<PollOption>();
@@ -40,12 +46,21 @@ namespace Yakku.Domain.Entities
             CreatorId = creatorId;
             Question = question;
             ContentType = contentType;
-            Status = PollStatus.Draft;
+            Status = CardStatus.Draft;
             ExpiresAt = expiresAt;
             CreatedAt = DateTime.UtcNow;
             ShareCode = ShareCodeGenerator.New();
             UpdatedAt = CreatedAt;
         }
+
+        public void SetIdempotency(string idempotencyKey, string requestHash)
+        {
+            IdempotencyKey = idempotencyKey;
+            RequestHash = requestHash;
+        }
+
+        /// <summary>True while the owner can still edit the poll: it has not been shared yet (Draft, Created or Registered).</summary>
+        public bool IsEditable => Status.IsEditable();
 
         /// <summary>Replaces the share code, used when the generated one is already taken.</summary>
         public void AssignShareCode(string shareCode)
@@ -60,9 +75,9 @@ namespace Yakku.Domain.Entities
 
         public string? GetMediaAttachmentBlocker(PollMediaType mediaType)
         {
-            if (Status != PollStatus.Draft)
+            if (!Status.IsEditable())
             {
-                return "Media can only be attached to a draft poll.";
+                return "Media can only be attached to a poll that has not been shared yet.";
             }
 
             if (ContentType == PollContentType.Question)
@@ -97,9 +112,9 @@ namespace Yakku.Domain.Entities
 
         public PollMedia? ClearMedia()
         {
-            if (Status != PollStatus.Draft)
+            if (!Status.IsEditable())
             {
-                throw new InvalidOperationException("Media can only be changed on a draft poll.");
+                throw new InvalidOperationException("Media can only be changed on a poll that has not been shared yet.");
             }
 
             var existing = Media;
@@ -110,9 +125,9 @@ namespace Yakku.Domain.Entities
 
         public void UpdateQuestion(string question)
         {
-            if (Status != PollStatus.Draft)
+            if (!Status.IsEditable())
             {
-                throw new InvalidOperationException("Only a draft poll can be updated.");
+                throw new InvalidOperationException("Only a poll that has not been shared yet can be edited.");
             }
 
             Question = question;
@@ -121,26 +136,31 @@ namespace Yakku.Domain.Entities
 
         public void UpdateExpiresAt(DateTime? expiresAt)
         {
-            if (Status != PollStatus.Draft)
+            if (!Status.IsEditable())
             {
-                throw new InvalidOperationException("Only a draft poll can be updated.");
+                throw new InvalidOperationException("Only a poll that has not been shared yet can be edited.");
             }
 
             ExpiresAt = expiresAt;
             UpdatedAt = DateTime.UtcNow;
         }
 
-        public void ReplaceTextOptions(IReadOnlyList<(string Text, int DisplayOrder)> options)
+        /// <summary>
+        /// Changes the option texts in place, matched by display order. The options keep their ids, so the
+        /// owner's answer still points at the one they picked.
+        /// </summary>
+        public void UpdateOptionTexts(IReadOnlyList<(string Text, int DisplayOrder)> options)
         {
-            if (Status != PollStatus.Draft)
+            if (!Status.IsEditable())
             {
-                throw new InvalidOperationException("Only a draft poll can be updated.");
+                throw new InvalidOperationException("Only a poll that has not been shared yet can be edited.");
             }
 
-            Options.Clear();
-            foreach (var option in options)
+            var current = Options.OrderBy(option => option.SortOrder).ToList();
+            var texts = options.OrderBy(option => option.DisplayOrder).Select(option => option.Text).ToList();
+            for (var i = 0; i < current.Count; i++)
             {
-                AddTextOption(option.Text, option.DisplayOrder);
+                current[i].UpdateText(texts[i]);
             }
 
             UpdatedAt = DateTime.UtcNow;
@@ -148,9 +168,9 @@ namespace Yakku.Domain.Entities
 
         public string? GetPublishBlocker()
         {
-            if (Status != PollStatus.Draft)
+            if (!Status.IsEditable())
             {
-                return "Only a draft poll can be published.";
+                return "Only a poll that has not been shared yet can be published.";
             }
 
             if (string.IsNullOrWhiteSpace(Question))
@@ -191,19 +211,19 @@ namespace Yakku.Domain.Entities
 
         public void MarkPublished()
         {
-            Status = PollStatus.Active;
+            Status = CardStatus.Active;
             UpdatedAt = DateTime.UtcNow;
         }
 
         public bool TryClose()
         {
-            if (Status != PollStatus.Active)
+            if (Status != CardStatus.Active)
             {
                 return false;
             }
 
             var now = DateTime.UtcNow;
-            Status = PollStatus.Closed;
+            Status = CardStatus.Closed;
             ClosedAt = now;
             UpdatedAt = now;
             return true;
@@ -218,8 +238,8 @@ namespace Yakku.Domain.Entities
         /// </summary>
         public bool IsClosed(DateTime utcNow)
         {
-            return Status == PollStatus.Closed
-                || (Status == PollStatus.Active && ExpiresAt is not null && ExpiresAt <= utcNow);
+            return Status == CardStatus.Closed
+                || (Status == CardStatus.Active && ExpiresAt is not null && ExpiresAt <= utcNow);
         }
 
         /// <summary>
@@ -237,7 +257,7 @@ namespace Yakku.Domain.Entities
 
             var closedAt = ClosedAt ?? utcNow;
             ExpiresAt = closedAt + ReshareExtension;
-            Status = PollStatus.Active;
+            Status = CardStatus.Active;
             ClosedAt = null;
             UpdatedAt = utcNow;
             return true;
@@ -245,7 +265,7 @@ namespace Yakku.Domain.Entities
 
         public bool IsAcceptingVotes(DateTime utcNow)
         {
-            if (Status != PollStatus.Active)
+            if (Status != CardStatus.Active)
             {
                 return false;
             }

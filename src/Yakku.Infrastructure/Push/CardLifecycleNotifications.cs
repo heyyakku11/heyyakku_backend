@@ -78,7 +78,7 @@ namespace Yakku.Infrastructure.Push
             var since = utcNow - Lookback;
             var pollIds = await _db.Polls
                 .AsNoTracking()
-                .Where(poll => poll.Status == PollStatus.Active
+                .Where(poll => poll.Status == CardStatus.Active
                                && poll.ExpiresAt != null
                                && poll.ExpiresAt <= utcNow
                                && poll.ExpiresAt >= since)
@@ -94,7 +94,7 @@ namespace Yakku.Infrastructure.Push
 
             var checkIds = await _db.UserChecks
                 .AsNoTracking()
-                .Where(item => item.ClosedAt == null
+                .Where(item => item.Status == CardStatus.Active && item.ClosedAt == null
                                && item.ExpiresAt != null
                                && item.ExpiresAt <= utcNow
                                && item.ExpiresAt >= since)
@@ -106,6 +106,23 @@ namespace Yakku.Infrastructure.Push
             foreach (var checkId in checkIds)
             {
                 await NotifyCheckClosedAsync(checkId, cancellationToken);
+            }
+
+            var funIds = await _db.UserFunCards
+                .AsNoTracking()
+                .Where(item => item.Status == CardStatus.Active
+                               && item.ClosedAt == null
+                               && item.ExpiresAt != null
+                               && item.ExpiresAt <= utcNow
+                               && item.ExpiresAt >= since)
+                .OrderBy(item => item.ExpiresAt)
+                .Select(item => item.Id)
+                .Take(40)
+                .ToListAsync(cancellationToken);
+
+            foreach (var funId in funIds)
+            {
+                await NotifyCheckClosedAsync(funId, cancellationToken);
             }
         }
 
@@ -129,7 +146,7 @@ namespace Yakku.Infrastructure.Push
 
             var pollIds = await _db.Polls
                 .AsNoTracking()
-                .Where(poll => poll.Status == PollStatus.Active
+                .Where(poll => poll.Status == CardStatus.Active
                                && poll.CreatedAt <= dueBefore
                                && poll.CreatedAt >= dueAfter)
                 .OrderBy(poll => poll.CreatedAt)
@@ -144,7 +161,7 @@ namespace Yakku.Infrastructure.Push
 
             var checkIds = await _db.UserChecks
                 .AsNoTracking()
-                .Where(item => item.ClosedAt == null
+                .Where(item => item.Status == CardStatus.Active && item.ClosedAt == null
                                && (item.ExpiresAt == null || item.ExpiresAt > utcNow)
                                && item.CreatedAt <= dueBefore
                                && item.CreatedAt >= dueAfter)
@@ -157,6 +174,23 @@ namespace Yakku.Infrastructure.Push
             {
                 await NotifyCheckShareNudgeAsync(checkId, cancellationToken);
             }
+
+            var funNudgeIds = await _db.UserFunCards
+                .AsNoTracking()
+                .Where(item => item.Status == CardStatus.Active
+                               && item.ClosedAt == null
+                               && (item.ExpiresAt == null || item.ExpiresAt > utcNow)
+                               && item.CreatedAt <= dueBefore
+                               && item.CreatedAt >= dueAfter)
+                .OrderBy(item => item.CreatedAt)
+                .Select(item => item.Id)
+                .Take(batch)
+                .ToListAsync(cancellationToken);
+
+            foreach (var funId in funNudgeIds)
+            {
+                await NotifyCheckShareNudgeAsync(funId, cancellationToken);
+            }
         }
 
         private async Task NotifyPollShareNudgeAsync(Guid pollId, CancellationToken cancellationToken)
@@ -167,7 +201,7 @@ namespace Yakku.Infrastructure.Push
             }
 
             var poll = await _db.Polls.AsNoTracking().FirstOrDefaultAsync(item => item.Id == pollId, cancellationToken);
-            if (poll is null || poll.Status != PollStatus.Active)
+            if (poll is null || poll.Status != CardStatus.Active)
             {
                 return;
             }
@@ -194,6 +228,52 @@ namespace Yakku.Infrastructure.Push
                 cancellationToken);
         }
 
+        private sealed record MadeCardView(
+            Guid Id,
+            Guid UserId,
+            string ShareCode,
+            string Question,
+            string Title,
+            int FriendVotes,
+            bool IsClosed,
+            ShareContentType ContentType);
+
+        /// <summary>A made weekly check or a made fun card by id (their ids never collide).</summary>
+        private async Task<MadeCardView?> LoadMadeCardAsync(Guid id, CancellationToken cancellationToken)
+        {
+            var check = await _db.UserChecks
+                .AsNoTracking()
+                .Where(item => item.Id == id)
+                .Select(item => new MadeCardView(
+                    item.Id,
+                    item.UserId,
+                    item.ShareCode,
+                    item.Check.Question,
+                    item.Check.Title,
+                    item.Votes.Count(vote => vote.VoterId != item.UserId),
+                    item.ClosedAt != null,
+                    ShareContentType.Check))
+                .FirstOrDefaultAsync(cancellationToken);
+            if (check is not null)
+            {
+                return check;
+            }
+
+            return await _db.UserFunCards
+                .AsNoTracking()
+                .Where(item => item.Id == id)
+                .Select(item => new MadeCardView(
+                    item.Id,
+                    item.UserId,
+                    item.ShareCode,
+                    item.FunCard.Question,
+                    item.FunCard.Title,
+                    item.Votes.Count(vote => vote.VoterId != item.UserId),
+                    item.ClosedAt != null,
+                    ShareContentType.FunCard))
+                .FirstOrDefaultAsync(cancellationToken);
+        }
+
         private async Task NotifyCheckShareNudgeAsync(Guid userCheckId, CancellationToken cancellationToken)
         {
             if (await AlreadySentAsync("NoVotesYet", "check", userCheckId, cancellationToken))
@@ -201,30 +281,20 @@ namespace Yakku.Infrastructure.Push
                 return;
             }
 
-            var item = await _db.UserChecks
-                .AsNoTracking()
-                .Include(check => check.Check)
-                .Include(check => check.Votes)
-                .FirstOrDefaultAsync(check => check.Id == userCheckId, cancellationToken);
-            if (item is null || item.ClosedAt is not null)
+            var item = await LoadMadeCardAsync(userCheckId, cancellationToken);
+            if (item is null || item.IsClosed || item.FriendVotes > 0)
             {
                 return;
             }
 
-            var friendVotes = item.Votes.Count(vote => vote.VoterId != item.UserId);
-            if (friendVotes > 0)
-            {
-                return;
-            }
-
-            var question = string.IsNullOrWhiteSpace(item.Check.Question) ? item.Check.Title : item.Check.Question;
+            var question = string.IsNullOrWhiteSpace(item.Question) ? item.Title : item.Question;
             var copy = CardActivityCopy.ForNoVotesYet(question);
             await SaveAsync(
                 item.UserId,
                 NotificationEventType.NoVotesYet,
                 copy.Title,
                 copy.Body,
-                ShareContentType.Check,
+                item.ContentType,
                 "check",
                 item.Id,
                 item.ShareCode,
@@ -272,32 +342,27 @@ namespace Yakku.Infrastructure.Push
                 return;
             }
 
-            var item = await _db.UserChecks
-                .AsNoTracking()
-                .Include(check => check.Check)
-                .Include(check => check.Votes)
-                .FirstOrDefaultAsync(check => check.Id == userCheckId, cancellationToken);
+            var item = await LoadMadeCardAsync(userCheckId, cancellationToken);
             if (item is null)
             {
                 return;
             }
 
-            var friendVotes = item.Votes.Count(vote => vote.VoterId != item.UserId);
-            var question = string.IsNullOrWhiteSpace(item.Check.Question) ? item.Check.Title : item.Check.Question;
+            var question = string.IsNullOrWhiteSpace(item.Question) ? item.Title : item.Question;
             var copy = CardActivityCopy.ForClosed(
                 question,
-                friendVotes,
+                item.FriendVotes,
                 OperationalSettings.Results.MinVotesToReveal);
             await SaveAsync(
                 item.UserId,
                 NotificationEventType.PollClosed,
                 copy.Title,
                 copy.Body,
-                ShareContentType.Check,
+                item.ContentType,
                 "check",
                 item.Id,
                 item.ShareCode,
-                friendVotes,
+                item.FriendVotes,
                 cancellationToken);
         }
 

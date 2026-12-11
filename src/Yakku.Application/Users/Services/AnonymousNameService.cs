@@ -10,46 +10,85 @@ namespace Yakku.Application.Users.Services
     {
         private readonly IAnonymousNameAllocator _allocator;
         private readonly IAnonymousNameRepository _repository;
+        private readonly IPendingAnonymousNames _pending;
 
-        public AnonymousNameService(IAnonymousNameAllocator allocator, IAnonymousNameRepository repository)
+        public AnonymousNameService(
+            IAnonymousNameAllocator allocator,
+            IAnonymousNameRepository repository,
+            IPendingAnonymousNames pending)
         {
             _allocator = allocator;
             _repository = repository;
+            _pending = pending;
         }
 
-        public async Task<AnonymousNameResponse> RegenerateAsync(Guid userId, CancellationToken cancellationToken = default)
+        public async Task<AnonymousNameResponse> GenerateAsync(Guid userId, CancellationToken cancellationToken = default)
         {
-            for (var attempt = 0; attempt < OperationalSettings.AnonymousNames.MaxAttempts; attempt++)
+            var ttl = OperationalSettings.AnonymousNames.PendingTtl;
+            var previous = await _pending.GetAsync(userId, cancellationToken);
+
+            // Free in the database and in Redis, and held so nobody else is handed or can register it meanwhile.
+            var candidate = await _allocator.ReserveAsync(ttl, cancellationToken);
+            try
             {
-                // Free in the database and in Redis, and held briefly so a concurrent request cannot take it.
-                var candidate = await _allocator.ReserveAsync(OperationalSettings.AnonymousNames.RegenerationHold, cancellationToken);
-                try
-                {
-                    var result = await _repository.TryUpdateAsync(userId, candidate, cancellationToken);
-                    if (result == AnonymousNameUpdateResult.Updated)
-                    {
-                        return new AnonymousNameResponse { AnonymousName = candidate };
-                    }
-
-                    if (result == AnonymousNameUpdateResult.ProfileNotFound)
-                    {
-                        throw new AppException(404, ApiErrorCodes.NotFound, "User profile not found.");
-                    }
-
-                    // Conflict: another writer took the name first. Loop with a fresh candidate.
-                }
-                finally
-                {
-                    // The hold has done its job: the database owns the name now, or it is free again.
-                    await _allocator.ReleaseAsync(candidate, CancellationToken.None);
-                }
+                // Same per-user key: the value is replaced, no second key is created.
+                await _pending.SetAsync(userId, candidate, ttl, cancellationToken);
+            }
+            catch
+            {
+                await _allocator.ReleaseAsync(candidate, CancellationToken.None);
+                throw;
             }
 
-            throw new AppException(
-                503,
-                ApiErrorCodes.AnonymousNameUnavailable,
-                "Could not find a free anonymous name. Please try again.",
-                "anonymousName");
+            if (!string.IsNullOrEmpty(previous) && !string.Equals(previous, candidate, StringComparison.OrdinalIgnoreCase))
+            {
+                await _allocator.ReleaseAsync(previous, CancellationToken.None);
+            }
+
+            return new AnonymousNameResponse { AnonymousName = candidate, ExpiresAt = DateTime.UtcNow.Add(ttl) };
+        }
+
+        public async Task<AnonymousNameResponse> SaveAsync(Guid userId, CancellationToken cancellationToken = default)
+        {
+            var name = await _pending.GetAsync(userId, cancellationToken);
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                throw new AppException(404, ApiErrorCodes.NotFound, "No pending anonymous name. Generate one first.");
+            }
+
+            // Database first: the temporary entry is only removed once the name is really saved.
+            var result = await _repository.TryUpdateAsync(userId, name, cancellationToken);
+
+            switch (result)
+            {
+                case AnonymousNameUpdateResult.Updated:
+                    await DiscardAsync(userId, name);
+                    return new AnonymousNameResponse { AnonymousName = name };
+
+                case AnonymousNameUpdateResult.ProfileNotFound:
+                    throw new AppException(404, ApiErrorCodes.NotFound, "User profile not found.");
+
+                default:
+                    await DiscardAsync(userId, name);
+                    throw new AppException(
+                        409,
+                        ApiErrorCodes.AnonymousNameUnavailable,
+                        "That name was just taken. Generate a new one.",
+                        "anonymousName");
+            }
+        }
+
+        // Best effort: both entries expire on their own if Redis is briefly unreachable.
+        private async Task DiscardAsync(Guid userId, string name)
+        {
+            try
+            {
+                await _pending.ClearAsync(userId, CancellationToken.None);
+                await _allocator.ReleaseAsync(name, CancellationToken.None);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+            }
         }
     }
 }

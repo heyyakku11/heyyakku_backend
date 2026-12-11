@@ -74,7 +74,13 @@ namespace Yakku.Application.Checks.DTOs
         public List<UserCheckOptionResponse> Options { get; set; } = new();
         public DateTime CreatedAt { get; set; }
 
-        /// <summary>When the card stops taking answers on its own: 24 hours after the card was made (weekly check or fun card), or the close time plus 24 hours after a reshare. Null only for a card made before this rule, which has none.</summary>
+        /// <summary>Lifecycle state: DRAFT, CREATED, REGISTERED (owner may still edit their answer), ACTIVE (shared, locked), CLOSED or EXPIRED.</summary>
+        public string Status { get; set; } = "DRAFT";
+
+        /// <summary>True while the owner can still change their own answer (before the card is shared).</summary>
+        public bool IsEditable { get; set; }
+
+        /// <summary>When the card stops taking answers on its own: 24 hours after the owner first shared it, or the close time plus 24 hours after a reshare. Null while the card is still a draft.</summary>
         public DateTime? ExpiresAt { get; set; }
 
         /// <summary>True when the owner closed the card or its time ran out.</summary>

@@ -15,6 +15,11 @@ namespace Yakku.Application.Checks
             return new AppException(409, ApiErrorCodes.Conflict, "Check is already closed.");
         }
 
+        public static AppException NotEditable()
+        {
+            return new AppException(409, ApiErrorCodes.Conflict, "This card has been shared, so its answer can no longer be changed.");
+        }
+
         public static AppException NotClosed()
         {
             return new AppException(409, ApiErrorCodes.Conflict, "Only a closed card can be reshared.");

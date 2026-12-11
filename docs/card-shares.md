@@ -12,7 +12,7 @@ All columns are `NOT NULL`.
 | `share_code` | `varchar(10)` | Primary key. Foreign key to `share_codes(code)`, cascade delete. |
 | `user_id` | `uuid` | The card's owner. Foreign key to `users`, cascade delete. |
 | `card_id` | `uuid` | The poll id, the made check's (`user_checks`) id or the personality card id, by `card_type`. No foreign key (it points at three tables). |
-| `card_type` | `varchar(20)` | `POLL`, `CHECK` or `PERSONALITY`. |
+| `card_type` | `varchar(20)` | `POLL`, `CHECK`, `FUNCARD` or `PERSONALITY`. |
 | `instagram`, `whatsapp`, `facebook`, `snapchat` | `integer` | Default 0, never negative. How many times the card was shared through that app. |
 | `updated_at` | `timestamptz` | Default `now()`; set on every counted share. |
 
@@ -81,3 +81,11 @@ FROM card_shares
 WHERE instagram + whatsapp + snapchat + facebook > 0
 GROUP BY card_type;
 ```
+
+## Sharing activates a made card
+
+A made check (`user_checks`) or fun card (`user_fun_cards`) starts as a draft (`status` DRAFT, no expiry) and its owner
+can still change their own answer (`PUT /checks/mine/{id}/answer`, `PUT /fun-cards/mine/{id}/answer`) while the status is
+Draft, Created or Registered. The owner's first counted share (`POST /api/v1/card-shares/track`) moves it to Active in the
+same request: the answer is locked (further edits return 409), others can now answer it, and its 24 hour expiry starts.
+The update is one conditional `UPDATE ... WHERE status IN (draft)`, so later shares change nothing.

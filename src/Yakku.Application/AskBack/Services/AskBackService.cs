@@ -652,6 +652,23 @@ namespace Yakku.Application.AskBack.Services
             return await GetConversationAsync(userId, conversationId, cancellationToken);
         }
 
+        public async Task ReportAsync(
+            Guid userId,
+            Guid conversationId,
+            BlockAskBackRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            await _blockValidator.ValidateAndThrowAsync(request, cancellationToken);
+
+            var conversation = await _repository.FindForParticipantAsync(conversationId, userId, cancellationToken)
+                ?? throw NotFound("Conversation not found.");
+
+            var reason = string.IsNullOrWhiteSpace(request.Reason) ? "Not specified" : request.Reason.Trim();
+            _repository.AddReport(AskBackReport.Create(
+                conversationId, userId, conversation.OtherParticipant(userId), reason, _time.GetUtcNow().UtcDateTime));
+            await _repository.SaveAsync(cancellationToken);
+        }
+
         public async Task<AskBackConversationResponse> BlockAsync(
             Guid userId,
             Guid conversationId,
@@ -1042,7 +1059,8 @@ namespace Yakku.Application.AskBack.Services
         private static string SourceLabel(ShareContentType contentType) =>
             contentType switch
             {
-                ShareContentType.Check => "Mirror Check",
+                ShareContentType.Check => "check",
+                ShareContentType.FunCard => "fun card",
                 ShareContentType.Poll => "poll",
                 ShareContentType.Personality => "personality card",
                 _ => contentType.ToString().ToLowerInvariant()

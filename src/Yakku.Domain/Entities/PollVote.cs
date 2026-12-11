@@ -22,6 +22,15 @@ namespace Yakku.Domain.Entities
         {
         }
 
+        /// <summary>Replaces the answer in place (the owner changing their own opinion before the poll is shared).</summary>
+        public void ReplaceAnswer(Guid? pollOptionId, string? customAnswer, string? reason)
+        {
+            PollOptionId = pollOptionId;
+            CustomAnswer = customAnswer;
+            Reason = reason;
+            UpdatedAt = DateTime.UtcNow;
+        }
+
         /// <summary>Drops the reason text (a reported reason); the vote itself stays.</summary>
         public void RemoveReason()
         {

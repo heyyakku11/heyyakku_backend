@@ -1,6 +1,13 @@
 namespace Yakku.Application.CardShares.DTOs
 {
     /// <summary>Records one share of the caller's own card.</summary>
+    /// <summary>What someone sends to report a card from its share link.</summary>
+    public class ReportCardRequest
+    {
+        /// <summary>Why, as text the client chooses. Required, up to 120 characters.</summary>
+        public string? Reason { get; set; }
+    }
+
     public class TrackCardShareRequest
     {
         /// <summary>The share code of the poll, check or personality card that was shared.</summary>

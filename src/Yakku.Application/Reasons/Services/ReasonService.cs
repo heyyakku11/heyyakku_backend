@@ -1,8 +1,5 @@
-using Microsoft.Extensions.Options;
-using Yakku.Application.Caching;
 using Yakku.Application.Common.Exceptions;
 using Yakku.Application.Common.Responses;
-using Yakku.Application.Configuration;
 using Yakku.Application.Reasons.DTOs;
 using Yakku.Application.Reasons.Interfaces;
 using Yakku.Domain.Entities;
@@ -12,71 +9,48 @@ namespace Yakku.Application.Reasons.Services
     public class ReasonService : IReasonService
     {
         private readonly IReasonRepository _repository;
-        private readonly IResponseCache _cache;
-        private readonly ResponseCacheOptions _cacheOptions;
 
-        public ReasonService(
-            IReasonRepository repository,
-            IResponseCache? cache = null,
-            IOptions<ResponseCacheOptions>? cacheOptions = null)
+        public ReasonService(IReasonRepository repository)
         {
             _repository = repository;
-            _cache = cache ?? new NullResponseCache();
-            _cacheOptions = cacheOptions?.Value ?? new ResponseCacheOptions();
         }
 
-        public Task<ReasonListResponse> GetPollOptionReasonsAsync(
+        public async Task<ReasonListResponse> GetPollOptionReasonsAsync(
             Guid pollId,
             Guid ownerId,
             Guid optionId,
             CancellationToken cancellationToken = default)
         {
-            return _cache.GetOrSetAsync(
-                ResponseCacheKeys.PollOptionReasons(pollId, optionId, ownerId),
-                _cacheOptions.Reasons,
-                async ct => await _repository.GetPollOptionReasonsAsync(pollId, ownerId, optionId, ct)
-                    ?? throw NotFound(),
-                cancellationToken);
+            return await _repository.GetPollOptionReasonsAsync(pollId, ownerId, optionId, cancellationToken)
+                ?? throw NotFound();
         }
 
-        public Task<ReasonListResponse> GetCheckOptionReasonsAsync(
+        public async Task<ReasonListResponse> GetCheckOptionReasonsAsync(
             Guid userCheckId,
             Guid ownerId,
             Guid optionId,
             CancellationToken cancellationToken = default)
         {
-            return _cache.GetOrSetAsync(
-                ResponseCacheKeys.CheckOptionReasons(userCheckId, optionId, ownerId),
-                _cacheOptions.Reasons,
-                async ct => await _repository.GetCheckOptionReasonsAsync(userCheckId, ownerId, optionId, ct)
-                    ?? throw NotFound(),
-                cancellationToken);
+            return await _repository.GetCheckOptionReasonsAsync(userCheckId, ownerId, optionId, cancellationToken)
+                ?? throw NotFound();
         }
 
-        public Task<CustomAnswerListResponse> GetPollCustomAnswersAsync(
+        public async Task<CustomAnswerListResponse> GetPollCustomAnswersAsync(
             Guid pollId,
             Guid ownerId,
             CancellationToken cancellationToken = default)
         {
-            return _cache.GetOrSetAsync(
-                ResponseCacheKeys.PollCustomAnswers(pollId, ownerId),
-                _cacheOptions.Reasons,
-                async ct => await _repository.GetPollCustomAnswersAsync(pollId, ownerId, ct)
-                    ?? throw NotFound(),
-                cancellationToken);
+            return await _repository.GetPollCustomAnswersAsync(pollId, ownerId, cancellationToken)
+                ?? throw NotFound();
         }
 
-        public Task<CustomAnswerListResponse> GetCheckCustomAnswersAsync(
+        public async Task<CustomAnswerListResponse> GetCheckCustomAnswersAsync(
             Guid userCheckId,
             Guid ownerId,
             CancellationToken cancellationToken = default)
         {
-            return _cache.GetOrSetAsync(
-                ResponseCacheKeys.CheckCustomAnswers(userCheckId, ownerId),
-                _cacheOptions.Reasons,
-                async ct => await _repository.GetCheckCustomAnswersAsync(userCheckId, ownerId, ct)
-                    ?? throw NotFound(),
-                cancellationToken);
+            return await _repository.GetCheckCustomAnswersAsync(userCheckId, ownerId, cancellationToken)
+                ?? throw NotFound();
         }
 
         public async Task<ReasonReportResponse> ReportPollReasonAsync(
@@ -87,7 +61,7 @@ namespace Yakku.Application.Reasons.Services
             CancellationToken cancellationToken = default)
         {
             var reporterReason = Validate(request);
-            return await _repository.ReportPollReasonAsync(pollId, ownerId, reasonId, reporterReason, cancellationToken)
+            return await _repository.ReportPollReasonAsync(pollId, ownerId, reasonId, reporterReason, request!.Block, cancellationToken)
                 ?? throw NotFound();
         }
 
@@ -99,7 +73,38 @@ namespace Yakku.Application.Reasons.Services
             CancellationToken cancellationToken = default)
         {
             var reporterReason = Validate(request);
-            return await _repository.ReportCheckReasonAsync(userCheckId, ownerId, reasonId, reporterReason, cancellationToken)
+            return await _repository.ReportCheckReasonAsync(userCheckId, ownerId, reasonId, reporterReason, request!.Block, cancellationToken)
+                ?? throw NotFound();
+        }
+
+        public async Task<ReasonListResponse> GetFunCardOptionReasonsAsync(
+            Guid userFunCardId,
+            Guid ownerId,
+            Guid optionId,
+            CancellationToken cancellationToken = default)
+        {
+            return await _repository.GetFunCardOptionReasonsAsync(userFunCardId, ownerId, optionId, cancellationToken)
+                ?? throw NotFound();
+        }
+
+        public async Task<CustomAnswerListResponse> GetFunCardCustomAnswersAsync(
+            Guid userFunCardId,
+            Guid ownerId,
+            CancellationToken cancellationToken = default)
+        {
+            return await _repository.GetFunCardCustomAnswersAsync(userFunCardId, ownerId, cancellationToken)
+                ?? throw NotFound();
+        }
+
+        public async Task<ReasonReportResponse> ReportFunCardReasonAsync(
+            Guid userFunCardId,
+            Guid ownerId,
+            Guid reasonId,
+            ReportReasonRequest? request,
+            CancellationToken cancellationToken = default)
+        {
+            var reporterReason = Validate(request);
+            return await _repository.ReportFunCardReasonAsync(userFunCardId, ownerId, reasonId, reporterReason, request!.Block, cancellationToken)
                 ?? throw NotFound();
         }
 

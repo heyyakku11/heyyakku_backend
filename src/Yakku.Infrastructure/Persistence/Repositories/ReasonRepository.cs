@@ -233,12 +233,13 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             Guid ownerId,
             Guid voteId,
             string reporterReason,
+            bool block,
             CancellationToken cancellationToken = default)
         {
             var vote = await _context.PollVotes
                 .AsNoTracking()
                 .Where(item => item.Id == voteId && item.PollId == pollId && item.Poll.CreatorId == ownerId)
-                .Select(item => new { item.PollOptionId, item.Reason })
+                .Select(item => new { item.PollOptionId, item.Reason, item.VoterId })
                 .FirstOrDefaultAsync(cancellationToken);
             if (vote is null)
             {
@@ -250,6 +251,11 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             if (report is null)
             {
                 return null;
+            }
+
+            if (block)
+            {
+                await BlockVoterAsync(ownerId, vote.VoterId, cancellationToken);
             }
 
             var reasonVotes = _context.PollVotes
@@ -270,12 +276,13 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             Guid ownerId,
             Guid voteId,
             string reporterReason,
+            bool block,
             CancellationToken cancellationToken = default)
         {
             var vote = await _context.UserCheckVotes
                 .AsNoTracking()
                 .Where(item => item.Id == voteId && item.UserCheckId == userCheckId && item.UserCheck.UserId == ownerId)
-                .Select(item => new { item.CheckOptionId, item.Reason })
+                .Select(item => new { item.CheckOptionId, item.Reason, item.VoterId })
                 .FirstOrDefaultAsync(cancellationToken);
             if (vote is null)
             {
@@ -289,6 +296,11 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                 return null;
             }
 
+            if (block)
+            {
+                await BlockVoterAsync(ownerId, vote.VoterId, cancellationToken);
+            }
+
             var reasonVotes = _context.UserCheckVotes
                 .AsNoTracking()
                 .Where(item => item.UserCheckId == userCheckId && item.VoterId != ownerId && item.Reason != null);
@@ -298,6 +310,158 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                 OptionId = vote.CheckOptionId,
                 Status = StateOf(report.Status),
                 OptionWhyCount = await reasonVotes.CountAsync(item => item.CheckOptionId == vote.CheckOptionId, cancellationToken),
+                TotalWhyCount = await reasonVotes.CountAsync(cancellationToken)
+            };
+        }
+
+
+
+
+        public async Task<ReasonListResponse?> GetFunCardOptionReasonsAsync(
+            Guid userFunCardId,
+            Guid ownerId,
+            Guid optionId,
+            CancellationToken cancellationToken = default)
+        {
+            var owned = await _context.UserFunCards
+                .AsNoTracking()
+                .Where(item => item.Id == userFunCardId && item.UserId == ownerId)
+                .Select(item => (Guid?)item.FunCardId)
+                .FirstOrDefaultAsync(cancellationToken);
+            if (owned is null)
+            {
+                return null;
+            }
+
+            var onCard = await _context.FunCardOptions
+                .AsNoTracking()
+                .AnyAsync(option => option.Id == optionId && option.FunCardId == owned.Value, cancellationToken);
+            if (!onCard)
+            {
+                return null;
+            }
+
+            var otherVotes = await _context.UserFunCardVotes
+                .AsNoTracking()
+                .CountAsync(vote => vote.UserFunCardId == userFunCardId && vote.VoterId != ownerId, cancellationToken);
+            if (otherVotes < OperationalSettings.Results.MinVotesToReveal)
+            {
+                return new ReasonListResponse();
+            }
+
+            var rows = await _context.UserFunCardVotes
+                .AsNoTracking()
+                .Where(vote => vote.UserFunCardId == userFunCardId && vote.VoterId != ownerId && vote.FunCardOptionId == optionId && vote.Reason != null)
+                .OrderByDescending(vote => vote.VoterRole == VoterRole.User)
+                .ThenByDescending(vote => vote.CreatedAt)
+                .ThenByDescending(vote => vote.Id)
+                .Select(vote => new
+                {
+                    vote.Id,
+                    Text = vote.Reason!,
+                    vote.CreatedAt,
+                    CanAskBack = vote.VoterRole == VoterRole.User,
+                    Report = _context.ReasonReports
+                        .Where(report => report.VoteId == vote.Id)
+                        .Select(report => (ReasonReportStatus?)report.Status)
+                        .FirstOrDefault()
+                })
+                .ToListAsync(cancellationToken);
+
+            var lockState = await GetLockStateAsync(ownerId, ShareContentType.FunCard, userFunCardId, cancellationToken);
+            return ToList(
+                ToReasons(rows.Select(row => (row.Id, row.Text, row.CreatedAt, row.CanAskBack, row.Report)), lockState),
+                await BlockedCountAsync(ShareContentType.FunCard, userFunCardId, optionId, cancellationToken));
+        }
+
+        public async Task<CustomAnswerListResponse?> GetFunCardCustomAnswersAsync(
+            Guid userFunCardId,
+            Guid ownerId,
+            CancellationToken cancellationToken = default)
+        {
+            var owned = await _context.UserFunCards
+                .AsNoTracking()
+                .AnyAsync(item => item.Id == userFunCardId && item.UserId == ownerId, cancellationToken);
+            if (!owned)
+            {
+                return null;
+            }
+
+            var otherVotes = await _context.UserFunCardVotes
+                .AsNoTracking()
+                .CountAsync(vote => vote.UserFunCardId == userFunCardId && vote.VoterId != ownerId, cancellationToken);
+            if (otherVotes < OperationalSettings.Results.MinVotesToReveal)
+            {
+                return new CustomAnswerListResponse();
+            }
+
+            var rows = await _context.UserFunCardVotes
+                .AsNoTracking()
+                .Where(vote => vote.UserFunCardId == userFunCardId && vote.VoterId != ownerId && vote.CustomAnswer != null)
+                .OrderByDescending(vote => vote.VoterRole == VoterRole.User)
+                .ThenByDescending(vote => vote.CreatedAt)
+                .ThenByDescending(vote => vote.Id)
+                .Select(vote => new CustomAnswerRow(
+                    vote.Id,
+                    vote.CustomAnswer!,
+                    vote.Reason,
+                    vote.CreatedAt,
+                    vote.VoterRole == VoterRole.User,
+                    _context.ReasonReports
+                        .Where(report => report.VoteId == vote.Id)
+                        .Select(report => (ReasonReportStatus?)report.Status)
+                        .FirstOrDefault()))
+                .ToListAsync(cancellationToken);
+
+            var lockState = await GetLockStateAsync(ownerId, ShareContentType.FunCard, userFunCardId, cancellationToken);
+            var items = ToCustomAnswers(rows, lockState);
+            return new CustomAnswerListResponse
+            {
+                Items = items,
+                HiddenCount = items.Count(item => item.IsHidden),
+                BlockedCount = await BlockedCountAsync(ShareContentType.FunCard, userFunCardId, null, cancellationToken)
+            };
+        }
+
+        public async Task<ReasonReportResponse?> ReportFunCardReasonAsync(
+            Guid userFunCardId,
+            Guid ownerId,
+            Guid voteId,
+            string reporterReason,
+            bool block,
+            CancellationToken cancellationToken = default)
+        {
+            var vote = await _context.UserFunCardVotes
+                .AsNoTracking()
+                .Where(item => item.Id == voteId && item.UserFunCardId == userFunCardId && item.UserFunCard.UserId == ownerId)
+                .Select(item => new { item.FunCardOptionId, item.Reason, item.VoterId })
+                .FirstOrDefaultAsync(cancellationToken);
+            if (vote is null)
+            {
+                return null;
+            }
+
+            var report = await FindOrLogReportAsync(
+                ownerId, ShareContentType.FunCard, userFunCardId, voteId, vote.FunCardOptionId, vote.Reason, reporterReason, cancellationToken);
+            if (report is null)
+            {
+                return null;
+            }
+
+            if (block)
+            {
+                await BlockVoterAsync(ownerId, vote.VoterId, cancellationToken);
+            }
+
+            var reasonVotes = _context.UserFunCardVotes
+                .AsNoTracking()
+                .Where(item => item.UserFunCardId == userFunCardId && item.VoterId != ownerId && item.Reason != null);
+            return new ReasonReportResponse
+            {
+                ReasonId = voteId,
+                OptionId = vote.FunCardOptionId,
+                Status = StateOf(report.Status),
+                OptionWhyCount = await reasonVotes.CountAsync(item => item.FunCardOptionId == vote.FunCardOptionId, cancellationToken),
                 TotalWhyCount = await reasonVotes.CountAsync(cancellationToken)
             };
         }
@@ -332,6 +496,21 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             _context.ReasonReports.Add(report);
             await _context.SaveChangesAsync(cancellationToken);
             return report;
+        }
+
+        /// <summary>Blocks whoever cast the vote, once. The owner's own vote is never blocked.</summary>
+        private async Task BlockVoterAsync(Guid ownerId, Guid voterId, CancellationToken cancellationToken)
+        {
+            if (voterId == ownerId
+                || await _context.UserBlocks.AnyAsync(
+                    item => item.BlockerUserId == ownerId && item.BlockedUserId == voterId,
+                    cancellationToken))
+            {
+                return;
+            }
+
+            _context.UserBlocks.Add(UserBlock.Create(ownerId, voterId, null, DateTime.UtcNow));
+            await _context.SaveChangesAsync(cancellationToken);
         }
 
         /// <summary>Reasons an admin blocked for one option, or for the custom answers when <paramref name="optionId"/> is null.</summary>
@@ -395,9 +574,10 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                 .Select(item => item.VoteId)
                 .ToListAsync(cancellationToken);
 
-            // Reading every reason needs the card bought on its own or an active paid plan. Same rule as
+            // Reading every reason needs this card unlocked, whatever plan the owner is on. Same rule as
             // CardAccess.ReasonsRevealed: a plan that has ended hides them again (only the free top reason stays).
-            var revealed = unlockSource == CardUnlockSource.Purchase || planActive;
+            var revealed = unlockSource == CardUnlockSource.Purchase
+                || (unlockSource == CardUnlockSource.Plan && planActive);
             var freeAskAvailable = await _context.Users
                 .AsNoTracking()
                 .AnyAsync(user => user.Id == ownerId && user.FreeAskConsumedAt == null, cancellationToken);

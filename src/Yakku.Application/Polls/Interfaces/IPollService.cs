@@ -7,12 +7,20 @@ namespace Yakku.Application.Polls.Interfaces
         Task<PollResponse> CreateAsync(
             CreatePollRequest request,
             Guid creatorId,
+            string? idempotencyKey = null,
             CancellationToken cancellationToken = default);
 
         Task<PollResponse> UpdateAsync(
             Guid pollId,
             UpdatePollRequest request,
             Guid creatorId,
+            CancellationToken cancellationToken = default);
+
+        /// <summary>Changes the owner's own answer on their poll while it has not been shared yet. 404 when it is not theirs, 409 once it is active or finished.</summary>
+        Task<PollResponse> EditMyAnswerAsync(
+            Guid pollId,
+            Guid creatorId,
+            Yakku.Application.Votes.DTOs.CastVoteRequest request,
             CancellationToken cancellationToken = default);
 
         Task<PollResultsResponse> GetResultsAsync(

@@ -155,6 +155,9 @@ namespace Yakku.Application.Caching
         public static string ChecksMine(Guid userId, string? cursor) =>
             Prefix + $"checks:mine:u:{userId:N}:c:{CursorSegment(cursor)}";
 
+        public static string FunCardsMine(Guid userId, string? cursor) =>
+            Prefix + $"funcards:mine:u:{userId:N}:c:{CursorSegment(cursor)}";
+
         public static string NotifUnread(Guid userId) => Prefix + $"notif:unread:u:{userId:N}";
 
         public static string AskBackList(Guid userId, string? cursor) =>
@@ -173,6 +176,7 @@ namespace Yakku.Application.Caching
         [
             AsksAsked(userId, null),
             ChecksMine(userId, null),
+            FunCardsMine(userId, null),
             UsersMe(userId),
             ChecksUsed(userId)
         ];

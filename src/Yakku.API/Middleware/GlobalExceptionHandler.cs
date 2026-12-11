@@ -27,7 +27,8 @@ namespace Yakku.API.Middleware
             var schemaMismatch = DatabaseSchemaErrors.IsSchemaMismatch(exception);
             var statusCode = schemaMismatch ? StatusCodes.Status503ServiceUnavailable : StatusCodes.Status500InternalServerError;
 
-            await ExceptionSystemLog.WriteAsync(
+            // Awaited on the request path; timed as a Service step (no-op unless an OTP request is being timed).
+            await Yakku.Application.Diagnostics.AuthPerf.MeasureAwaitedAsync("Audit.ExceptionLogWrite", () => ExceptionSystemLog.WriteAsync(
                 _audit,
                 exception,
                 nameof(GlobalExceptionHandler),
@@ -37,7 +38,7 @@ namespace Yakku.API.Middleware
                 extraMetadata: schemaMismatch
                     ? new Dictionary<string, string?> { ["schemaMismatch"] = "true" }
                     : null,
-                cancellationToken: CancellationToken.None);
+                cancellationToken: CancellationToken.None));
 
             var response = schemaMismatch
                 ? ApiResponse.Fail(

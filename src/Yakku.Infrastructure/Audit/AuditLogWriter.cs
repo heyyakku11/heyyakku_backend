@@ -177,11 +177,33 @@ namespace Yakku.Infrastructure.Audit
         {
             try
             {
-                using var timeout = new CancellationTokenSource(WriteTimeout);
-                await using var scope = _scopeFactory.CreateAsyncScope();
-                var context = scope.ServiceProvider.GetRequiredService<YakkuDbContext>();
-                add(context);
-                await context.SaveChangesAsync(timeout.Token);
+                // Diagnostics only (no-op unless an OTP request is being timed): whole write, from creating the scope
+                // and DbContext to the committed insert, so connection waits show up as Kind=Background lines.
+                await Yakku.Application.Diagnostics.AuthPerf.MeasureBackgroundAsync("Audit.Write." + kind, async () =>
+                {
+                    using var timeout = new CancellationTokenSource(WriteTimeout);
+                    try
+                    {
+                        // Step timings (Kind=Background lines): compare their StartMs/EndMs with the Audit.Dispatch line
+                        // to see which steps ran on the request's own thread before the first real await.
+                        await using var scope = Yakku.Application.Diagnostics.AuthPerf.Measure(
+                            "Audit.Step.ScopeCreate", () => _scopeFactory.CreateAsyncScope());
+                        var context = Yakku.Application.Diagnostics.AuthPerf.Measure(
+                            "Audit.Step.DbContextResolve", () => scope.ServiceProvider.GetRequiredService<YakkuDbContext>());
+                        add(context);
+                        // "Call" is the synchronous part of SaveChangesAsync (until it first yields); "Await" is the rest.
+                        var save = Yakku.Application.Diagnostics.AuthPerf.Measure(
+                            "Audit.Step.SaveChangesCall", () => context.SaveChangesAsync(timeout.Token));
+                        await Yakku.Application.Diagnostics.AuthPerf.MeasureAsync("Audit.Step.SaveChangesAwait", () => save);
+                    }
+                    catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+                    {
+                        // The cancelling token here is this writer's own 3 s WriteTimeout, not the HTTP request's token.
+                        Yakku.Application.Diagnostics.AuthPerf.RecordDetail(
+                            "Audit.Step.WriteTimeoutFired", WriteTimeout.TotalMilliseconds, false, nameof(OperationCanceledException));
+                        throw;
+                    }
+                });
             }
             catch (Exception exception)
             {

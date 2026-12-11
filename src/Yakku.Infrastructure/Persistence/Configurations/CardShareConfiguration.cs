@@ -13,7 +13,7 @@ namespace Yakku.Infrastructure.Persistence.Configurations
             {
                 table.HasCheckConstraint(
                     "CK_card_shares_card_type",
-                    "\"card_type\" IN ('POLL', 'CHECK', 'PERSONALITY')");
+                    "\"card_type\" IN ('POLL', 'CHECK', 'PERSONALITY', 'FUNCARD')");
                 table.HasCheckConstraint(
                     "CK_card_shares_counts",
                     "\"instagram\" >= 0 AND \"whatsapp\" >= 0 AND \"facebook\" >= 0 AND \"snapchat\" >= 0");

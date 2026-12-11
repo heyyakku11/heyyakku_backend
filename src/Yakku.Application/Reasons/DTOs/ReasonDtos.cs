@@ -102,6 +102,11 @@ namespace Yakku.Application.Reasons.DTOs
         /// picked, or their own words). Required, up to 120 characters.
         /// </summary>
         public string? Reason { get; set; }
+
+        /// <summary>
+        /// Also block the person who wrote it: they can no longer vote on the owner's cards or ask them back.
+        /// </summary>
+        public bool Block { get; set; }
     }
 
     /// <summary>

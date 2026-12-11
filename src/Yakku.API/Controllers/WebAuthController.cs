@@ -67,6 +67,7 @@ namespace Yakku.API.Controllers
         }
 
         [EnableRateLimiting("otp-verify")]
+        [Yakku.API.Diagnostics.AuthPerfPhases]
         [HttpPost("verify")]
         [EndpointSummary("Verify OTP and Sign In (Website)")]
         [EndpointDescription(
@@ -89,16 +90,18 @@ namespace Yakku.API.Controllers
                     cancellationToken);
 
                 // Claim first, so the token is only handed out once the guest's votes are on the account.
-                var claim = await GuestClaimHandler.ClaimAsync(
-                    HttpContext,
-                    _guestMediaClaim,
-                    _guestCookies,
-                    _logger,
-                    verified.UserId,
-                    nameof(WebAuthController),
-                    cancellationToken);
+                var claim = await Yakku.Application.Diagnostics.AuthPerf.MeasureAsync("GuestClaim", () =>
+                    GuestClaimHandler.ClaimAsync(
+                        HttpContext,
+                        _guestMediaClaim,
+                        _guestCookies,
+                        _logger,
+                        verified.UserId,
+                        nameof(WebAuthController),
+                        cancellationToken));
 
-                var accessToken = await _webSessions.StartAsync(verified.UserId, cancellationToken);
+                var accessToken = await Yakku.Application.Diagnostics.AuthPerf.MeasureAsync("WebSessionStart", () =>
+                    _webSessions.StartAsync(verified.UserId, cancellationToken));
 
                 var response = new WebVerifyOtpResponse
                 {

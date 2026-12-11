@@ -1,3 +1,5 @@
+using Yakku.Domain.Enums;
+
 namespace Yakku.Domain.Entities
 {
     /// <summary>
@@ -11,14 +13,16 @@ namespace Yakku.Domain.Entities
         public Guid CheckId { get; private set; }
         public string ShareCode { get; private set; } = string.Empty;
         public DateTime CreatedAt { get; private set; }
+        
+        public CardStatus Status { get; private set; }
 
         /// <summary>When the owner closed it so it stops taking answers; null while it is live.</summary>
         public DateTime? ClosedAt { get; private set; }
 
         /// <summary>
-        /// When the card stops taking answers on its own. Every made card (a weekly check or a fun card) gets
-        /// <see cref="MadeCardLifetime"/> from the moment it is made, and from its close time when it is reshared.
-        /// Only a card made before this rule existed can still have no expiry (null).
+        /// When the card stops taking answers on its own. A made card gets
+        /// <see cref="MadeCardLifetime"/> from the moment its owner shares it (it is editable and has no expiry until then), and from its close time when it is reshared.
+        /// Null until the card is shared.
         /// </summary>
         public DateTime? ExpiresAt { get; private set; }
 
@@ -39,6 +43,25 @@ namespace Yakku.Domain.Entities
         {
         }
 
+        /// <summary>True while the owner may still change their own answer (not yet shared).</summary>
+        public bool IsEditable => Status.IsEditable();
+
+        /// <summary>
+        /// The owner shared the card: it becomes Active, can no longer be edited, and its 24 hour lifetime starts now.
+        /// False when it was already past the editable states.
+        /// </summary>
+        public bool TryActivate(DateTime utcNow)
+        {
+            if (!IsEditable)
+            {
+                return false;
+            }
+
+            Status = CardStatus.Active;
+            ExpiresAt = utcNow + MadeCardLifetime;
+            return true;
+        }
+
         /// <summary>Stops the check taking answers. False when it is already closed.</summary>
         public bool TryClose()
         {
@@ -48,6 +71,7 @@ namespace Yakku.Domain.Entities
             }
 
             ClosedAt = DateTime.UtcNow;
+            Status = CardStatus.Closed;
             return true;
         }
 
@@ -72,6 +96,7 @@ namespace Yakku.Domain.Entities
             }
 
             ClosedAt = null;
+            Status = CardStatus.Active;
             return true;
         }
 
@@ -84,6 +109,7 @@ namespace Yakku.Domain.Entities
                 CheckId = checkId,
                 ShareCode = shareCode,
                 CreatedAt = DateTime.UtcNow,
+                Status = CardStatus.Created,
                 ExpiresAt = expiresAt
             };
         }

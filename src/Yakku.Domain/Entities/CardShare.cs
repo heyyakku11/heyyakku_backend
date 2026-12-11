@@ -37,6 +37,9 @@ namespace Yakku.Domain.Entities
         public static CardShare ForPersonalityCard(PersonalityCard card) =>
             Create(card.UserId, card.Id, card.ShareCode, ShareContentType.Personality);
 
+        public static CardShare ForFunCard(UserFunCard card) =>
+            Create(card.UserId, card.Id, card.ShareCode, ShareContentType.FunCard);
+
         private static CardShare Create(Guid userId, Guid cardId, string shareCode, ShareContentType cardType) => new()
         {
             UserId = userId,

@@ -24,7 +24,7 @@ namespace Yakku.Infrastructure.Persistence.Configurations
                     "(\"purchase_type\" <> 'USERPLAN') OR (\"plan_id\" IS NOT NULL AND \"content_type\" IS NULL AND \"content_id\" IS NULL)");
                 table.HasCheckConstraint(
                     "CK_payment_orders_card_unlock_shape",
-                    "(\"purchase_type\" <> 'CARDUNLOCK') OR (\"plan_id\" IS NOT NULL AND \"content_type\" IN ('POLL', 'CHECK') AND \"content_id\" IS NOT NULL)");
+                    "(\"purchase_type\" <> 'CARDUNLOCK') OR (\"plan_id\" IS NOT NULL AND \"content_type\" IN ('POLL', 'CHECK', 'FUNCARD') AND \"content_id\" IS NOT NULL)");
                 table.HasCheckConstraint(
                     "CK_payment_orders_conversation_top_up_shape",
                     "(\"purchase_type\" <> 'CONVERSATIONTOPUP') OR (\"plan_id\" IS NOT NULL AND \"content_type\" IS NULL AND \"content_id\" IS NULL AND \"conversation_id\" IS NOT NULL)");
@@ -96,6 +96,9 @@ namespace Yakku.Infrastructure.Persistence.Configurations
                 table.HasCheckConstraint(
                     "CK_payment_attempts_amount_not_negative",
                     "\"amount_in_paise\" >= 0");
+                table.HasCheckConstraint(
+                    "CK_payment_attempts_webhook_latency_not_negative",
+                    "(\"webhook_delivery_latency_ms\" IS NULL OR \"webhook_delivery_latency_ms\" >= 0) AND (\"webhook_processing_latency_ms\" IS NULL OR \"webhook_processing_latency_ms\" >= 0)");
             });
             builder.HasKey(x => x.Id);
 
@@ -118,6 +121,8 @@ namespace Yakku.Infrastructure.Persistence.Configurations
             builder.Property(x => x.AuthorizedAt).HasColumnName("authorized_at");
             builder.Property(x => x.CapturedAt).HasColumnName("captured_at");
             builder.Property(x => x.FailedAt).HasColumnName("failed_at");
+            builder.Property(x => x.WebhookDeliveryLatencyMs).HasColumnName("webhook_delivery_latency_ms");
+            builder.Property(x => x.WebhookProcessingLatencyMs).HasColumnName("webhook_processing_latency_ms");
 
             builder.HasOne(x => x.PaymentOrder)
                 .WithMany(x => x.Attempts)

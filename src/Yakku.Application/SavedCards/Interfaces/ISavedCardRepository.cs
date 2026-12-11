@@ -7,7 +7,7 @@ namespace Yakku.Application.SavedCards.Interfaces
     public interface ISavedCardRepository
     {
         /// <summary>An active just-for-fun card by id; null for anything else (weekly checks included).</summary>
-        Task<Check?> GetActiveFunCardAsync(Guid checkId, CancellationToken cancellationToken = default);
+        Task<FunCard?> GetActiveFunCardAsync(Guid funCardId, CancellationToken cancellationToken = default);
 
         Task<SavedCard?> GetAsync(
             Guid userId,

@@ -15,14 +15,14 @@ namespace Yakku.Domain.Entities
         /// <summary>The saved poll; set only when <see cref="CardType"/> is <see cref="SavedCardType.Poll"/>.</summary>
         public Guid? PollId { get; private set; }
 
-        /// <summary>The saved fun card (a check of kind Fun); set only when <see cref="CardType"/> is <see cref="SavedCardType.FunCard"/>.</summary>
+        /// <summary>The saved fun card ; set only when <see cref="CardType"/> is <see cref="SavedCardType.FunCard"/>.</summary>
         public Guid? FunCardId { get; private set; }
 
         public DateTime SavedAt { get; private set; }
 
         public User User { get; private set; } = null!;
         public Poll? Poll { get; private set; }
-        public Check? Check { get; private set; }
+        public FunCard? FunCard { get; private set; }
 
         /// <summary>The id of the saved card, whichever kind it is.</summary>
         public Guid CardId => CardType == SavedCardType.Poll ? PollId!.Value : FunCardId!.Value;

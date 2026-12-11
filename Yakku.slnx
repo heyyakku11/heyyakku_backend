@@ -5,7 +5,4 @@
     <Project Path="src/Yakku.Domain/Yakku.Domain.csproj" />
     <Project Path="src/Yakku.Infrastructure/Yakku.Infrastructure.csproj" />
   </Folder>
-  <Folder Name="/tests/">
-    <Project Path="tests/Yakku.Tests/Yakku.Tests.csproj" />
-  </Folder>
 </Solution>

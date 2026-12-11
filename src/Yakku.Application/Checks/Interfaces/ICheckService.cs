@@ -11,13 +11,11 @@ namespace Yakku.Application.Checks.Interfaces
         Task<CheckResponse> GetByIdAsync(Guid id, Guid? userId, CancellationToken cancellationToken = default);
 
         /// <summary>
-        /// Makes a live check the caller's own.
-        /// When <paramref name="requireFun"/> is true only just-for-fun cards are accepted; otherwise only weekly checks.
+        /// Makes a live weekly check the caller's own, as a draft: it stays editable until the owner shares it.
         /// </summary>
         Task<UserCheckResponse> MakeAsync(
             Guid userId,
             MakeCheckRequest request,
-            bool requireFun = false,
             CancellationToken cancellationToken = default);
 
         /// <summary>The caller's made checks, newest first, cursor-paginated (page size 10).</summary>
@@ -25,6 +23,9 @@ namespace Yakku.Application.Checks.Interfaces
             Guid userId,
             string? cursor = null,
             CancellationToken cancellationToken = default);
+
+        /// <summary>Changes the owner's own answer while the card is still editable (draft). 404 when it is not theirs, 409 once it is active or finished.</summary>
+        Task<UserCheckResponse> EditMyAnswerAsync(Guid userCheckId, Guid userId, CastCheckVoteRequest request, CancellationToken cancellationToken = default);
 
         Task<UserCheckResponse> GetMineByIdAsync(Guid userCheckId, Guid userId, CancellationToken cancellationToken = default);
 

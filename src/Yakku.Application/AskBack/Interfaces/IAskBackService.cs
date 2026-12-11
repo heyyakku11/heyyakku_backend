@@ -52,6 +52,13 @@ namespace Yakku.Application.AskBack.Interfaces
             Guid conversationId,
             CancellationToken cancellationToken = default);
 
+        /// <summary>Files a report on the other participant without blocking them.</summary>
+        Task ReportAsync(
+            Guid userId,
+            Guid conversationId,
+            BlockAskBackRequest request,
+            CancellationToken cancellationToken = default);
+
         Task<AskBackConversationResponse> BlockAsync(
             Guid userId,
             Guid conversationId,

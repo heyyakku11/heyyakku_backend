@@ -4,7 +4,10 @@ namespace Yakku.Application.Users.Interfaces
 {
     public interface IAnonymousNameService
     {
-        /// <summary>Gives the signed-in user a new unique anonymous name and returns it.</summary>
-        Task<AnonymousNameResponse> RegenerateAsync(Guid userId, CancellationToken cancellationToken = default);
+        /// <summary>Generates a free anonymous name and keeps it as the user's pending name (replacing any earlier one). The profile is not changed.</summary>
+        Task<AnonymousNameResponse> GenerateAsync(Guid userId, CancellationToken cancellationToken = default);
+
+        /// <summary>Saves the user's pending name to their profile, then discards it from the temporary store.</summary>
+        Task<AnonymousNameResponse> SaveAsync(Guid userId, CancellationToken cancellationToken = default);
     }
 }

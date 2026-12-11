@@ -1,3 +1,4 @@
+using Yakku.Application.Diagnostics;
 using FluentValidation;
 using Yakku.Application.Audit;
 using Yakku.Application.Auth.Interfaces;
@@ -457,15 +458,17 @@ namespace Yakku.Application.Devices.Services
             RegisterDeviceRequest installation,
             CancellationToken cancellationToken = default)
         {
-            await _registerValidator.ValidateAndThrowAsync(installation, cancellationToken);
+            await AuthPerf.MeasureAsync("Device.Validation", () =>
+                _registerValidator.ValidateAndThrowAsync(installation, cancellationToken));
 
             var installationId = installation.InstallationId.Trim();
             DeviceFieldParser.TryParsePlatform(installation.Platform, out var platform);
             var permission = ParseOptionalPermission(installation.NotificationPermission);
             var caller = DeviceCaller.ForUser(userId, session.Id);
 
-            var existing = await _devices.GetByInstallationIdAndPlatformForUpdateAsync(
-                installationId, platform, cancellationToken);
+            // SELECT ... FOR UPDATE: includes any wait for another transaction holding the row.
+            var existing = await AuthPerf.MeasureAsync("Device.LookupForUpdate", () =>
+                _devices.GetByInstallationIdAndPlatformForUpdateAsync(installationId, platform, cancellationToken));
 
             Guid? displacedSessionId = null;
             Guid? previousUserId = null;
@@ -475,7 +478,8 @@ namespace Yakku.Application.Devices.Services
                 {
                     // One active account per installation: the session that used to own it ends. Its user and
                     // device stay on the row as history; nothing about that session is rewritten.
-                    var previous = await _sessions.GetByIdAsync(previousSessionId, cancellationToken);
+                    var previous = await AuthPerf.MeasureAsync("Device.PreviousSessionLookup", () =>
+                        _sessions.GetByIdAsync(previousSessionId, cancellationToken));
                     if (previous is not null)
                     {
                         previousUserId = previous.UserId;
@@ -490,7 +494,8 @@ namespace Yakku.Application.Devices.Services
                 : NormalizeToken(installation.PushToken);
             if (storedToken is not null)
             {
-                await ReleaseTokenFromOthersAsync(storedToken, existing?.Id, caller, cancellationToken);
+                await AuthPerf.MeasureAsync("Device.ReleasePushToken", () =>
+                    ReleaseTokenFromOthersAsync(storedToken, existing?.Id, caller, cancellationToken));
             }
 
             var created = existing is null;
@@ -503,30 +508,31 @@ namespace Yakku.Application.Devices.Services
 
             if (created)
             {
-                await _devices.AddAsync(device, cancellationToken);
+                await AuthPerf.MeasureAsync("Device.Add", () => _devices.AddAsync(device, cancellationToken));
             }
 
-            await _devices.SaveChangesAsync(cancellationToken);
+            await AuthPerf.MeasureAsync("Device.Save", () => _devices.SaveChangesAsync(cancellationToken));
 
+            // These audit writes are AWAITED while the login transaction is still open.
             if (displacedSessionId is not null && previousUserId != userId)
             {
-                await AuditAsync(
+                await AuthPerf.MeasureAwaitedAsync("Audit.Awaited.DeviceAccountSwitched", () => AuditAsync(
                     caller,
                     AuditEvents.Device.AccountSwitched,
                     AuditOutcome.Success,
                     null,
-                    new Dictionary<string, string?> { ["displacedSessionId"] = displacedSessionId.ToString() });
+                    new Dictionary<string, string?> { ["displacedSessionId"] = displacedSessionId.ToString() }));
             }
             else if (displacedSessionId is not null)
             {
                 // The same user signed in again on an installation that still held their earlier session. This is
                 // the only way a login ends a session on purpose besides the cap, so it is recorded.
-                await AuditAsync(
+                await AuthPerf.MeasureAwaitedAsync("Audit.Awaited.DeviceSessionReplaced", () => AuditAsync(
                     caller,
                     AuditEvents.Device.SessionReplaced,
                     AuditOutcome.Success,
                     null,
-                    new Dictionary<string, string?> { ["replacedSessionId"] = displacedSessionId.ToString() });
+                    new Dictionary<string, string?> { ["replacedSessionId"] = displacedSessionId.ToString() }));
             }
 
             return new DeviceLoginBindResult(device.Id, displacedSessionId, previousUserId);

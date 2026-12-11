@@ -55,7 +55,9 @@ namespace Yakku.API.Middleware
                 return;
             }
 
-            await audit.WriteSystemAsync(
+            // This write is AWAITED on the request path (the request cannot finish before it does). Timing it here as a
+            // blocking step keeps it, and the SQL inside it, in the request accounting.
+            await Yakku.Application.Diagnostics.AuthPerf.MeasureAwaitedAsync("Audit.SlowRequestLogWrite", () => audit.WriteSystemAsync(
                 new SystemLogEntry(
                     slow ? SystemLogCategory.Latency : SystemLogCategory.Failure,
                     failed ? SystemLogSeverity.Error : SystemLogSeverity.Warning,
@@ -69,7 +71,7 @@ namespace Yakku.API.Middleware
                     {
                         ["thresholdMs"] = ((int)_slowThreshold.TotalMilliseconds).ToString()
                     }),
-                CancellationToken.None);
+                CancellationToken.None));
         }
     }
 }

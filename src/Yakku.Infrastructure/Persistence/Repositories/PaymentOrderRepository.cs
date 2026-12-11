@@ -90,6 +90,9 @@ namespace Yakku.Infrastructure.Persistence.Repositories
                 ShareContentType.Poll => await _context.Polls
                     .AsNoTracking()
                     .AnyAsync(poll => poll.Id == contentId && poll.CreatorId == userId, cancellationToken),
+                ShareContentType.FunCard => await _context.UserFunCards
+                    .AsNoTracking()
+                    .AnyAsync(card => card.Id == contentId && card.UserId == userId, cancellationToken),
                 ShareContentType.Check => await _context.UserChecks
                     .AsNoTracking()
                     .AnyAsync(check => check.Id == contentId && check.UserId == userId, cancellationToken),

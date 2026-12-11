@@ -10,6 +10,7 @@ using Yakku.Application.Common.Exceptions;
 using Yakku.Application.Common.Responses;
 using Yakku.Application.Community.Interfaces;
 using Yakku.Application.Devices.DTOs;
+using Yakku.Application.Diagnostics;
 using Yakku.Application.Users.Interfaces;
 using Yakku.Domain.Entities;
 using Yakku.Domain.Enums;
@@ -81,7 +82,8 @@ namespace Yakku.Application.Auth.Services
             try
             {
                 var response = await RequestOtpCoreAsync(request, cancellationToken);
-                _ = _audit.WriteAuthenticationAsync(
+                // Times only the synchronous part of the fire-and-forget dispatch; the write itself is logged as Background.
+                _ = AuthPerf.Measure("Audit.Dispatch", () => _audit.WriteAuthenticationAsync(
                     new AuthenticationAuditEntry(
                         AuditActorType.User,
                         null,
@@ -89,12 +91,13 @@ namespace Yakku.Application.Auth.Services
                         AuditOutcome.Success,
                         Subject: request.PhoneNumber,
                         Metadata: new Dictionary<string, string?> { ["purpose"] = response.Purpose }),
-                    CancellationToken.None);
+                    CancellationToken.None));
                 return response;
             }
             catch (AppException exception)
             {
-                await AuditFailureAsync(AuditEvents.Auth.OtpRequested, exception, request.PhoneNumber);
+                await AuthPerf.MeasureAsync("Audit.FailureWrite", () =>
+                    AuditFailureAsync(AuditEvents.Auth.OtpRequested, exception, request.PhoneNumber));
                 throw;
             }
         }
@@ -103,22 +106,26 @@ namespace Yakku.Application.Auth.Services
             RequestOtpRequest request,
             CancellationToken cancellationToken)
         {
-            await _requestOtpValidator.ValidateAndThrowAsync(request, cancellationToken);
+            await AuthPerf.MeasureAsync("RequestValidation", () =>
+                _requestOtpValidator.ValidateAndThrowAsync(request, cancellationToken));
 
-            var phoneNumber = NormalizePhoneNumber(request.PhoneNumber);
+            var phoneNumber = AuthPerf.Measure("PhoneNormalization", () => NormalizePhoneNumber(request.PhoneNumber));
 
-            var user = await _userRepository.GetByPhoneNumberAsync(phoneNumber, cancellationToken);
+            var user = await AuthPerf.MeasureAsync("UserLookup", () =>
+                _userRepository.GetByPhoneNumberAsync(phoneNumber, cancellationToken));
             var purpose = user is null ? OtpPurpose.Registration : OtpPurpose.Login;
 
             // Only read to keep a registering number's reserved name across re-requests. The resend cooldown and
             // the send limit are enforced atomically when the new challenge is stored.
-            var existing = await _otpChallengeStore.GetAsync(phoneNumber, cancellationToken);
+            var existing = await AuthPerf.MeasureAsync("RedisOtpLookup", () =>
+                _otpChallengeStore.GetAsync(phoneNumber, cancellationToken));
             string? anonymousName = null;
             if (purpose == OtpPurpose.Registration)
             {
                 anonymousName = !string.IsNullOrWhiteSpace(existing?.AnonymousName)
                     ? existing!.AnonymousName
-                    : await _anonymousNames.ReserveAsync(_nameHold, cancellationToken);
+                    : await AuthPerf.MeasureAsync("AnonymousNameReserve", () =>
+                        _anonymousNames.ReserveAsync(_nameHold, cancellationToken));
             }
 
             await IssueAndSendOtpAsync(phoneNumber, purpose, anonymousName, cancellationToken);
@@ -144,20 +151,22 @@ namespace Yakku.Application.Auth.Services
             // The review (test) account signs in with a fixed code and is never sent an SMS. It still goes through
             // the same challenge store, so the resend cooldown, send limit and wrong-guess limit all apply.
             var isReviewAccount = _reviewAccount.IsReviewAccount(phoneNumber);
-            var otp = isReviewAccount ? _reviewAccount.Code : _otpGenerator.Generate();
+            var otp = AuthPerf.Measure("OtpGeneration", () =>
+                isReviewAccount ? _reviewAccount.Code : _otpGenerator.Generate());
             // When SMS is off, store plaintext so the code can be read from Redis (local/tests without MSG91).
             // When SMS is on (including Development with Msg91:Enabled), store only the hash.
             var challenge = new OtpChallenge
             {
                 ChallengeId = Guid.NewGuid(),
-                OtpHash = _sms.IsEnabled ? OtpHasher.Hash(phoneNumber, otp) : otp,
+                OtpHash = _sms.IsEnabled ? AuthPerf.Measure("OtpHashing", () => OtpHasher.Hash(phoneNumber, otp)) : otp,
                 Purpose = purpose,
                 AnonymousName = anonymousName,
                 AttemptCount = 0,
                 CreatedAt = DateTime.UtcNow
             };
 
-            var issued = await _otpChallengeStore.TryIssueAsync(phoneNumber, challenge, _policy, cancellationToken);
+            var issued = await AuthPerf.MeasureAsync("RedisOtpStore", () =>
+                _otpChallengeStore.TryIssueAsync(phoneNumber, challenge, _policy, cancellationToken));
             switch (issued.Status)
             {
                 case OtpIssueStatus.CooldownActive:
@@ -176,7 +185,8 @@ namespace Yakku.Application.Auth.Services
 
             if (!string.IsNullOrWhiteSpace(anonymousName))
             {
-                await _anonymousNames.RefreshAsync(anonymousName, _nameHold, cancellationToken);
+                await AuthPerf.MeasureAsync("AnonymousNameRefresh", () =>
+                    _anonymousNames.RefreshAsync(anonymousName, _nameHold, cancellationToken));
             }
 
             if (isReviewAccount)
@@ -204,9 +214,9 @@ namespace Yakku.Application.Auth.Services
 
             try
             {
-                await _smsQueue.EnqueueAsync(
+                await AuthPerf.MeasureAsync("SmsEnqueue", () => _smsQueue.EnqueueAsync(
                     new SmsOtpJob(challenge.ChallengeId, phoneNumber, otp),
-                    cancellationToken);
+                    cancellationToken).AsTask());
             }
             catch (OperationCanceledException)
             {
@@ -287,14 +297,14 @@ namespace Yakku.Application.Auth.Services
             VerifyOtpRequest request,
             CancellationToken cancellationToken = default)
         {
-            return VerifyOtpAndAuditAsync(request, issueAppTokens: true, cancellationToken);
+            return AuthPerf.MeasureServiceAsync(() => VerifyOtpAndAuditAsync(request, issueAppTokens: true, cancellationToken));
         }
 
         public Task<VerifyOtpResponse> VerifyOtpForWebAsync(
             VerifyOtpRequest request,
             CancellationToken cancellationToken = default)
         {
-            return VerifyOtpAndAuditAsync(request, issueAppTokens: false, cancellationToken);
+            return AuthPerf.MeasureServiceAsync(() => VerifyOtpAndAuditAsync(request, issueAppTokens: false, cancellationToken));
         }
 
         private async Task<VerifyOtpResponse> VerifyOtpAndAuditAsync(
@@ -305,7 +315,7 @@ namespace Yakku.Application.Auth.Services
             try
             {
                 var response = await VerifyOtpCoreAsync(request, issueAppTokens, cancellationToken);
-                _ = _audit.WriteAuthenticationAsync(
+                _ = AuthPerf.Measure("Audit.Dispatch", () => _audit.WriteAuthenticationAsync(
                     new AuthenticationAuditEntry(
                         AuditActorType.User,
                         response.UserId,
@@ -314,12 +324,13 @@ namespace Yakku.Application.Auth.Services
                             : AuditEvents.Auth.LoggedIn,
                         AuditOutcome.Success,
                         Subject: request.PhoneNumber),
-                    CancellationToken.None);
+                    CancellationToken.None));
                 return response;
             }
             catch (AppException exception)
             {
-                await AuditFailureAsync(AuditEvents.Auth.OtpVerifyFailed, exception, request.PhoneNumber);
+                await AuthPerf.MeasureAwaitedAsync("Audit.Awaited.VerifyFailure", () =>
+                    AuditFailureAsync(AuditEvents.Auth.OtpVerifyFailed, exception, request.PhoneNumber));
                 throw;
             }
         }
@@ -329,22 +340,26 @@ namespace Yakku.Application.Auth.Services
             bool issueAppTokens,
             CancellationToken cancellationToken)
         {
-            await _verifyOtpValidator.ValidateAndThrowAsync(request, cancellationToken);
+            await AuthPerf.MeasureAsync("RequestValidation", () =>
+                _verifyOtpValidator.ValidateAndThrowAsync(request, cancellationToken));
 
-            var phoneNumber = NormalizePhoneNumber(request.PhoneNumber);
+            var phoneNumber = AuthPerf.Measure("PhoneNormalization", () => NormalizePhoneNumber(request.PhoneNumber));
 
             // One atomic step: check the attempt limit, compare, count a miss, and consume on a match. A correct OTP
             // therefore works exactly once, and parallel guesses all count towards the limit.
             // When SMS is disabled the challenge stores plaintext; when enabled it stores a hash.
             var submitted = request.Otp.Trim();
             var comparisonValue = _sms.IsEnabled
-                ? OtpHasher.Hash(phoneNumber, submitted)
+                ? AuthPerf.Measure("OtpHashing", () => OtpHasher.Hash(phoneNumber, submitted))
                 : submitted;
-            var verification = await _otpChallengeStore.VerifyAndConsumeAsync(
-                phoneNumber,
-                comparisonValue,
-                _policy.MaxVerificationAttempts,
-                cancellationToken);
+            // Lookup, expiry, attempt limit, comparison and consumption all happen inside one Redis Lua script, so
+            // they cannot be timed apart from the outside; this is the whole round trip.
+            var verification = await AuthPerf.MeasureAsync("RedisOtpVerifyAndConsume", () =>
+                _otpChallengeStore.VerifyAndConsumeAsync(
+                    phoneNumber,
+                    comparisonValue,
+                    _policy,
+                    cancellationToken));
 
             switch (verification.Status)
             {
@@ -386,17 +401,18 @@ namespace Yakku.Application.Auth.Services
             CancellationToken cancellationToken)
         {
             var anonymousName = string.IsNullOrWhiteSpace(challenge.AnonymousName)
-                ? await _anonymousNames.ReserveAsync(_nameHold, cancellationToken)
+                ? await AuthPerf.MeasureAsync("AnonymousNameReserve", () =>
+                    _anonymousNames.ReserveAsync(_nameHold, cancellationToken))
                 : challenge.AnonymousName;
 
             User user;
             for (var attempt = 1; ; attempt++)
             {
                 user = new User(phoneNumber, anonymousName);
-                await _userRepository.AddAsync(user, cancellationToken);
+                await AuthPerf.MeasureAsync("UserAdd", () => _userRepository.AddAsync(user, cancellationToken));
                 try
                 {
-                    await _userRepository.SaveChangesAsync(cancellationToken);
+                    await AuthPerf.MeasureAsync("UserCreateSave", () => _userRepository.SaveChangesAsync(cancellationToken));
                     break;
                 }
                 catch (AppException exception) when (
@@ -406,8 +422,11 @@ namespace Yakku.Application.Auth.Services
                 {
                     // Someone took the name between the check and the insert: try another.
                     _userRepository.ClearTracking();
-                    await _anonymousNames.ReleaseAsync(anonymousName, CancellationToken.None);
-                    anonymousName = await _anonymousNames.ReserveAsync(_nameHold, cancellationToken);
+                    AuthPerf.RecordDetail("UserCreate.Retry.NameTaken", 0, true, null);
+                    await AuthPerf.MeasureAsync("AnonymousNameRelease", () =>
+                        _anonymousNames.ReleaseAsync(anonymousName, CancellationToken.None));
+                    anonymousName = await AuthPerf.MeasureAsync("AnonymousNameReserve", () =>
+                        _anonymousNames.ReserveAsync(_nameHold, cancellationToken));
                 }
                 catch (AppException exception) when (
                     exception.StatusCode == 409
@@ -417,11 +436,13 @@ namespace Yakku.Application.Auth.Services
                     // The new personality card's random share code collided: retry with a fresh user and code.
                     // The anonymous name is still ours, so it is kept.
                     _userRepository.ClearTracking();
+                    AuthPerf.RecordDetail("UserCreate.Retry.ShareCodeCollision", 0, true, null);
                 }
             }
 
             // The OTP was consumed when it was verified; deleting the key here could remove a newer OTP.
-            await _anonymousNames.ReleaseAsync(anonymousName, CancellationToken.None);
+            await AuthPerf.MeasureAsync("AnonymousNameRelease", () =>
+                _anonymousNames.ReleaseAsync(anonymousName, CancellationToken.None));
 
             return await ToResponseAsync(user, OtpPurpose.Registration, installation, issueAppTokens, cancellationToken);
         }
@@ -432,7 +453,8 @@ namespace Yakku.Application.Auth.Services
             bool issueAppTokens,
             CancellationToken cancellationToken)
         {
-            var user = await _userRepository.GetByPhoneNumberAsync(phoneNumber, cancellationToken);
+            var user = await AuthPerf.MeasureAsync("UserLookup", () =>
+                _userRepository.GetByPhoneNumberAsync(phoneNumber, cancellationToken));
             if (user is null)
             {
                 throw new AppException(
@@ -443,20 +465,24 @@ namespace Yakku.Application.Auth.Services
             }
 
             // Logging in again inside the grace period discards the scheduled account deletion.
-            var restored = user.CancelDeletion();
-            user.RecordLogin();
-            await _userRepository.SaveChangesAsync(cancellationToken);
+            var restored = AuthPerf.Measure("UserMetadataUpdate", () =>
+            {
+                var cancelled = user.CancelDeletion();
+                user.RecordLogin();
+                return cancelled;
+            });
+            await AuthPerf.MeasureAsync("UserLoginSave", () => _userRepository.SaveChangesAsync(cancellationToken));
 
             if (restored)
             {
-                _ = _audit.WriteAuthenticationAsync(
+                _ = AuthPerf.Measure("Audit.Dispatch", () => _audit.WriteAuthenticationAsync(
                     new AuthenticationAuditEntry(
                         AuditActorType.User,
                         user.Id,
                         AuditEvents.Auth.AccountDeletionCancelled,
                         AuditOutcome.Success,
                         Subject: phoneNumber),
-                    CancellationToken.None);
+                    CancellationToken.None));
             }
 
             return await ToResponseAsync(user, OtpPurpose.Login, installation, issueAppTokens, cancellationToken);
@@ -472,7 +498,8 @@ namespace Yakku.Application.Auth.Services
             // The website login issues its own short-lived token after the guest claim, so no app session
             // (and no refresh token) is created for it here.
             var tokens = issueAppTokens
-                ? await _sessionService.CreateAsync(user.Id, installation, cancellationToken)
+                ? await AuthPerf.MeasureAsync("SessionCreate", () =>
+                    _sessionService.CreateAsync(user.Id, installation, cancellationToken))
                 : new TokenResponse();
 
             var isNewUser = purpose == OtpPurpose.Registration;
@@ -482,7 +509,8 @@ namespace Yakku.Application.Auth.Services
                 UserId = user.Id,
                 IsNewUser = isNewUser,
                 // A new account cannot be on the waitlist yet, so only an existing user is looked up.
-                NotifyToCommunity = !isNewUser && await _communityWaitlist.ExistsAsync(user.Id, cancellationToken),
+                NotifyToCommunity = !isNewUser && await AuthPerf.MeasureAsync("CommunityWaitlistLookup", () =>
+                    _communityWaitlist.ExistsAsync(user.Id, cancellationToken)),
                 Auth = tokens
             };
         }

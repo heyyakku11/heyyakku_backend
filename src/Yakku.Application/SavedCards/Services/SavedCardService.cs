@@ -19,18 +19,18 @@ namespace Yakku.Application.SavedCards.Services
     {
         private readonly ISavedCardRepository _saved;
         private readonly IPollRepository _polls;
-        private readonly ICheckRepository _checks;
+        private readonly IUserFunCardRepository _funCards;
         private readonly IResponseCache _cache;
 
         public SavedCardService(
             ISavedCardRepository saved,
             IPollRepository polls,
-            ICheckRepository checks,
+            IUserFunCardRepository funCards,
             IResponseCache? cache = null)
         {
             _saved = saved;
             _polls = polls;
-            _checks = checks;
+            _funCards = funCards;
             _cache = cache ?? new NullResponseCache();
         }
 
@@ -90,8 +90,8 @@ namespace Yakku.Application.SavedCards.Services
                 ? new Dictionary<Guid, PollVoteCountSnapshot>()
                 : (await _polls.GetVoteCountsAsync(pollIds, cancellationToken)).ToDictionary(pair => pair.Key, pair => pair.Value);
             var made = page.Any(item => item.CardType == SavedCardType.FunCard)
-                ? await _checks.GetUserChecksByCheckAsync(userId, cancellationToken)
-                : new Dictionary<Guid, UserCheck>();
+                ? await _funCards.GetUserFunCardsByCheckAsync(userId, cancellationToken)
+                : new Dictionary<Guid, UserFunCard>();
 
             var items = page.Select(item => item.CardType == SavedCardType.Poll
                 ? new SavedCardResponse
@@ -106,7 +106,7 @@ namespace Yakku.Application.SavedCards.Services
                     CardType = SavedCardTypes.ToApi(item.CardType),
                     CardId = item.FunCardId!.Value,
                     SavedAt = item.SavedAt,
-                    FunCard = FunCardService.ToResponse(item.Check!, made.ContainsKey(item.FunCardId!.Value), saved: true)
+                    FunCard = FunCardService.ToResponse(item.FunCard!, made.ContainsKey(item.FunCardId!.Value), saved: true)
                 }).ToList();
 
             string? nextCursor = hasMore ? PollCursor.Encode(page[^1].SavedAt, page[^1].Id) : null;

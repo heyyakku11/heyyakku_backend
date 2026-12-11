@@ -69,7 +69,9 @@ namespace Yakku.Infrastructure.Redis
             CancellationToken cancellationToken = default)
         {
             var expiry = ttl <= TimeSpan.Zero ? TimeSpan.FromSeconds(1) : ttl;
-            return await _database.StringSetAsync(key, value, expiry, When.NotExists).WaitAsync(cancellationToken);
+            return await Yakku.Application.Diagnostics.AuthPerf.MeasureDetailAsync(
+                "Redis.SETNX",
+                () => _database.StringSetAsync(key, value, expiry, When.NotExists).WaitAsync(cancellationToken));
         }
 
         public async Task<TimeSpan?> GetTimeToLiveAsync(string key, CancellationToken cancellationToken = default)
@@ -80,7 +82,9 @@ namespace Yakku.Infrastructure.Redis
 
         public async Task DeleteAsync(string key, CancellationToken cancellationToken = default)
         {
-            await _database.KeyDeleteAsync(key).WaitAsync(cancellationToken);
+            await Yakku.Application.Diagnostics.AuthPerf.MeasureDetailAsync(
+                "Redis.DEL",
+                () => _database.KeyDeleteAsync(key).WaitAsync(cancellationToken));
         }
 
         public async Task<bool> PingAsync(CancellationToken cancellationToken = default)
@@ -95,11 +99,14 @@ namespace Yakku.Infrastructure.Redis
             IReadOnlyList<object> arguments,
             CancellationToken cancellationToken = default)
         {
-            var result = await _database.ScriptEvaluateAsync(
-                script,
-                keys.Select(key => (RedisKey)key).ToArray(),
-                arguments.Select(argument => (RedisValue)Convert.ToString(argument, CultureInfo.InvariantCulture))
-                    .ToArray()).WaitAsync(cancellationToken);
+            // Detail timing: the Redis round trip only (script send + reply), not argument/result conversion.
+            var result = await Yakku.Application.Diagnostics.AuthPerf.MeasureDetailAsync(
+                "Redis.ScriptEvaluate",
+                () => _database.ScriptEvaluateAsync(
+                    script,
+                    keys.Select(key => (RedisKey)key).ToArray(),
+                    arguments.Select(argument => (RedisValue)Convert.ToString(argument, CultureInfo.InvariantCulture))
+                        .ToArray()).WaitAsync(cancellationToken));
 
             using var stream = new MemoryStream();
             await using (var writer = new Utf8JsonWriter(stream))
