@@ -147,7 +147,7 @@ namespace Yakku.Application.Sharing.Services
 
         internal static AppException NotFound()
         {
-            return new AppException(404, ApiErrorCodes.NotFound, "Content not found");
+            return ContentExceptions.NotFound();
         }
     }
 }

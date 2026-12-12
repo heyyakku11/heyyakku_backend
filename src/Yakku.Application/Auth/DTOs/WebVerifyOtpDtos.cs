@@ -28,4 +28,17 @@ namespace Yakku.Application.Auth.DTOs
         /// </summary>
         public string GuestClaim { get; set; } = "none";
     }
+
+    /// <summary>
+    /// What the website's account deletion page gets after the OTP: either a 15-minute access token for
+    /// <c>DELETE /api/v1/users/me</c>, or, when deletion is already scheduled, only the date and no token.
+    /// </summary>
+    public class WebDeletionVerifyResponse
+    {
+        public string? AccessToken { get; set; }
+
+        public int ExpiresInSeconds { get; set; }
+
+        public DateTime? DeletionScheduledFor { get; set; }
+    }
 }

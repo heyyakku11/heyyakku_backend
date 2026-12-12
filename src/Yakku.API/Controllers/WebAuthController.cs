@@ -124,5 +124,41 @@ namespace Yakku.API.Controllers
                 return ApiExceptionResults.From(HttpContext, ex);
             }
         }
+
+        [EnableRateLimiting("otp-verify")]
+        [HttpPost("verify-for-deletion")]
+        [EndpointSummary("Verify OTP to Delete an Account (Website)")]
+        [EndpointDescription(
+            "Website account deletion page only. Verifies an OTP sent by POST /api/v1/web/auth/send without registering "
+            + "a new account (404 when the number has none), cancelling a scheduled deletion or moving guest votes. Returns "
+            + "a 15-minute access token for DELETE /api/v1/users/me, or deletionScheduledFor and no token when the account "
+            + "is already scheduled for deletion.")]
+        [ProducesResponseType(typeof(ApiResponse<WebDeletionVerifyResponse>), StatusCodes.Status200OK)]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
+        [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
+        public async Task<IActionResult> VerifyOtpForDeletion(
+            [FromBody] WebVerifyOtpRequest request,
+            CancellationToken cancellationToken)
+        {
+            try
+            {
+                var signIn = await _authService.VerifyOtpForAccountDeletionAsync(
+                    new VerifyOtpRequest { PhoneNumber = request.PhoneNumber, Otp = request.Otp },
+                    cancellationToken);
+
+                var response = new WebDeletionVerifyResponse { DeletionScheduledFor = signIn.DeletionScheduledFor };
+                if (signIn.DeletionScheduledFor is null)
+                {
+                    response.AccessToken = await _webSessions.StartAsync(signIn.UserId, cancellationToken);
+                    response.ExpiresInSeconds = JwtOptions.WebSessionExpiresInSeconds;
+                }
+
+                return Ok(ApiResponse.Ok(response, "Verified"));
+            }
+            catch (AppException ex)
+            {
+                return ApiExceptionResults.From(HttpContext, ex);
+            }
+        }
     }
 }

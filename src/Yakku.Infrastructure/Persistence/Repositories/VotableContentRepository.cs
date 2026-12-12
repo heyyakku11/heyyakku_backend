@@ -1,3 +1,4 @@
+using Yakku.Application.Sharing;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using Yakku.Application.Common.Exceptions;
@@ -190,7 +191,7 @@ namespace Yakku.Infrastructure.Persistence.Repositories
 
             if (state is null)
             {
-                throw new AppException(404, ApiErrorCodes.NotFound, "Content not found");
+                throw ContentExceptions.NotFound();
             }
 
             if (state.Status != CardStatus.Active)
@@ -247,7 +248,7 @@ namespace Yakku.Infrastructure.Persistence.Repositories
 
             if (active is null)
             {
-                throw new AppException(404, ApiErrorCodes.NotFound, "Content not found");
+                throw ContentExceptions.NotFound();
             }
 
             if (active == false)
@@ -367,7 +368,7 @@ namespace Yakku.Infrastructure.Persistence.Repositories
 
             if (active is null)
             {
-                throw new AppException(404, ApiErrorCodes.NotFound, "Content not found");
+                throw ContentExceptions.NotFound();
             }
 
             if (active == false)
