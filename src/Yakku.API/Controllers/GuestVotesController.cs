@@ -1,3 +1,5 @@
+using Yakku.Application.Common.Exceptions;
+using Yakku.API.Middleware;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -41,11 +43,18 @@ namespace Yakku.API.Controllers
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status429TooManyRequests)]
         public async Task<IActionResult> Vote([FromBody] VoteRequest request, CancellationToken cancellationToken)
         {
-            var voter = await _callerResolver.ResolveGuestVoterAsync(HttpContext, cancellationToken);
-            var result = await _voting.VoteAsync(request, voter, cancellationToken);
-            return StatusCode(
-                StatusCodes.Status201Created,
-                ApiResponse.Ok(result, "Vote submitted successfully"));
+            try
+            {
+                var voter = await _callerResolver.ResolveGuestVoterAsync(HttpContext, cancellationToken);
+                var result = await _voting.VoteAsync(request, voter, cancellationToken);
+                return StatusCode(
+                    StatusCodes.Status201Created,
+                    ApiResponse.Ok(result, "Vote submitted successfully"));
+            }
+            catch (AppException ex)
+            {
+                return ApiExceptionResults.From(HttpContext, ex);
+            }
         }
     }
 }

@@ -307,6 +307,49 @@ namespace Yakku.Application.Auth.Services
             return AuthPerf.MeasureServiceAsync(() => VerifyOtpAndAuditAsync(request, issueAppTokens: false, cancellationToken));
         }
 
+        public async Task<AccountDeletionSignIn> VerifyOtpForAccountDeletionAsync(
+            VerifyOtpRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                var (phoneNumber, challenge) = await ConsumeOtpAsync(request, cancellationToken);
+
+                // Looked up whatever the challenge's purpose: the number may have registered since the code was sent.
+                var user = await _userRepository.GetByPhoneNumberAsync(phoneNumber, cancellationToken);
+                if (!string.IsNullOrWhiteSpace(challenge.AnonymousName))
+                {
+                    await _anonymousNames.ReleaseAsync(challenge.AnonymousName, CancellationToken.None);
+                }
+
+                if (user is null)
+                {
+                    throw new AppException(
+                        404,
+                        ApiErrorCodes.NotFound,
+                        "No Yakku account exists for this number.",
+                        "phoneNumber");
+                }
+
+                _ = _audit.WriteAuthenticationAsync(
+                    new AuthenticationAuditEntry(
+                        AuditActorType.User,
+                        user.Id,
+                        AuditEvents.Auth.LoggedIn,
+                        AuditOutcome.Success,
+                        Subject: request.PhoneNumber,
+                        Metadata: new Dictionary<string, string?> { ["purpose"] = "AccountDeletion" }),
+                    CancellationToken.None);
+
+                return new AccountDeletionSignIn(user.Id, user.DeletionRequest?.ScheduledFor);
+            }
+            catch (AppException exception)
+            {
+                await AuditFailureAsync(AuditEvents.Auth.OtpVerifyFailed, exception, request.PhoneNumber);
+                throw;
+            }
+        }
+
         private async Task<VerifyOtpResponse> VerifyOtpAndAuditAsync(
             VerifyOtpRequest request,
             bool issueAppTokens,
@@ -338,6 +381,21 @@ namespace Yakku.Application.Auth.Services
         private async Task<VerifyOtpResponse> VerifyOtpCoreAsync(
             VerifyOtpRequest request,
             bool issueAppTokens,
+            CancellationToken cancellationToken)
+        {
+            var (phoneNumber, challenge) = await ConsumeOtpAsync(request, cancellationToken);
+            if (challenge.Purpose == OtpPurpose.Registration)
+            {
+                return await CompleteRegistrationAsync(
+                    phoneNumber, challenge, ToInstallation(request.Device), issueAppTokens, cancellationToken);
+            }
+
+            return await CompleteLoginAsync(phoneNumber, ToInstallation(request.Device), issueAppTokens, cancellationToken);
+        }
+
+        /// <summary>Validates the request and consumes the OTP; throws when the code is not accepted.</summary>
+        private async Task<(string PhoneNumber, OtpChallenge Challenge)> ConsumeOtpAsync(
+            VerifyOtpRequest request,
             CancellationToken cancellationToken)
         {
             await AuthPerf.MeasureAsync("RequestValidation", () =>
@@ -383,14 +441,7 @@ namespace Yakku.Application.Auth.Services
                         "otp");
             }
 
-            var challenge = verification.Challenge!;
-            if (challenge.Purpose == OtpPurpose.Registration)
-            {
-                return await CompleteRegistrationAsync(
-                    phoneNumber, challenge, ToInstallation(request.Device), issueAppTokens, cancellationToken);
-            }
-
-            return await CompleteLoginAsync(phoneNumber, ToInstallation(request.Device), issueAppTokens, cancellationToken);
+            return (phoneNumber, verification.Challenge!);
         }
 
         private async Task<VerifyOtpResponse> CompleteRegistrationAsync(

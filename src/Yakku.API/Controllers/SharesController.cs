@@ -1,3 +1,5 @@
+using Yakku.Application.Common.Exceptions;
+using Yakku.API.Middleware;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -40,8 +42,15 @@ namespace Yakku.API.Controllers
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
         public async Task<IActionResult> GetResult(string shareCode, CancellationToken cancellationToken)
         {
-            var result = await _sharedContent.GetResultAsync(shareCode, cancellationToken);
-            return Ok(ApiResponse.Ok(result, "Result retrieved successfully"));
+            try
+            {
+                var result = await _sharedContent.GetResultAsync(shareCode, cancellationToken);
+                return Ok(ApiResponse.Ok(result, "Result retrieved successfully"));
+            }
+            catch (AppException ex)
+            {
+                return ApiExceptionResults.From(HttpContext, ex);
+            }
         }
 
         [HttpPost("{shareCode}/report")]
@@ -67,9 +76,16 @@ namespace Yakku.API.Controllers
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
         public async Task<IActionResult> Get(string shareCode, CancellationToken cancellationToken)
         {
-            var viewer = await _callerResolver.TryResolveVoterAsync(HttpContext, cancellationToken);
-            var result = await _sharedContent.GetAsync(shareCode, viewer, cancellationToken);
-            return Ok(ApiResponse.Ok(result, "Content retrieved successfully"));
+            try
+            {
+                var viewer = await _callerResolver.TryResolveVoterAsync(HttpContext, cancellationToken);
+                var result = await _sharedContent.GetAsync(shareCode, viewer, cancellationToken);
+                return Ok(ApiResponse.Ok(result, "Content retrieved successfully"));
+            }
+            catch (AppException ex)
+            {
+                return ApiExceptionResults.From(HttpContext, ex);
+            }
         }
     }
 }

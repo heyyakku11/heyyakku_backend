@@ -13,5 +13,11 @@ namespace Yakku.Application.Auth.Interfaces
         /// token is created: <see cref="VerifyOtpResponse.Auth"/> is empty. The website login issues its own token.
         /// </summary>
         Task<VerifyOtpResponse> VerifyOtpForWebAsync(VerifyOtpRequest request, CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// The same OTP check, for someone who came to delete their account. Unlike a sign-in it never registers a new
+        /// account (404 when the number has none) and never cancels a scheduled deletion. No app session is created.
+        /// </summary>
+        Task<AccountDeletionSignIn> VerifyOtpForAccountDeletionAsync(VerifyOtpRequest request, CancellationToken cancellationToken = default);
     }
 }
