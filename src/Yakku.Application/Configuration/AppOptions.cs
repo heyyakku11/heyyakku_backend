@@ -200,7 +200,7 @@ namespace Yakku.Application.Configuration
     {
         public const string SectionName = "AppVersion";
 
-        public string Message { get; set; } = "Please update to continue using Yakku.";
+        public string Message { get; set; } = "This version is out of date. Update to keep using Yakku. It only takes a few seconds.";
 
         public AppVersionPlatformOptions Android { get; set; } = new();
 

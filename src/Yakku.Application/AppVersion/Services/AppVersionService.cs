@@ -64,7 +64,7 @@ namespace Yakku.Application.AppVersion.Services
             var updateRequired = forceUpdate || current.CompareTo(latest) < 0;
             var message = updateRequired
                 ? (string.IsNullOrWhiteSpace(_options.Message)
-                    ? "Please update to continue using Yakku."
+                    ? "This version is out of date. Update to keep using Yakku. It only takes a few seconds."
                     : _options.Message.Trim())
                 : string.Empty;
 
