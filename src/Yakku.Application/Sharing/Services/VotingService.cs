@@ -153,7 +153,7 @@ namespace Yakku.Application.Sharing.Services
                     closed switch
                     {
                         "EXPIRED" => $"This {Noun(content)} has expired.",
-                        _ => $"This {Noun(content)} is not accepting votes."
+                        _ => $"This {Noun(content)} is not accepting answers."
                     });
             }
 
@@ -166,7 +166,7 @@ namespace Yakku.Application.Sharing.Services
                 throw new AppException(
                     400,
                     ApiErrorCodes.ValidationError,
-                    $"This {Noun(content)} is not accepting votes.");
+                    $"This {Noun(content)} is not accepting answers.");
             }
 
             if (request.OptionId is Guid optionId && content.Options.All(option => option.Id != optionId))

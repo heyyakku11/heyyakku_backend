@@ -369,7 +369,7 @@ namespace Yakku.Application.Checks.Services
                     && _blocks is not null
                     && await _blocks.IsBlockedAsync(item.UserId, userId, cancellationToken)))
             {
-                throw new AppException(400, ApiErrorCodes.ValidationError, "This check is not accepting votes.");
+                throw new AppException(400, ApiErrorCodes.ValidationError, "This check is not accepting answers.");
             }
 
             if (item.UserId == userId)

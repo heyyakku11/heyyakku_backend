@@ -71,7 +71,7 @@ namespace Yakku.API.Controllers
         [HttpPost("verify")]
         [EndpointSummary("Verify OTP and Sign In (Website)")]
         [EndpointDescription(
-            "Website only. Verifies the OTP, registers new users, and moves the visitor's guest votes (polls, checks, "
+            "Website only. Verifies the OTP, registers new users, and moves the visitor's guest answers (polls, checks, "
             + "personality cards) to the account, using the X-Guest-Token header or yakku_guest cookie. The guest is then "
             + "deleted and the yakku_guest cookie cleared. Returns one access token valid for 15 minutes (900 seconds) and "
             + "no refresh token; there is no refresh route for the website.")]
@@ -130,7 +130,7 @@ namespace Yakku.API.Controllers
         [EndpointSummary("Verify OTP to Delete an Account (Website)")]
         [EndpointDescription(
             "Website account deletion page only. Verifies an OTP sent by POST /api/v1/web/auth/send without registering "
-            + "a new account (404 when the number has none), cancelling a scheduled deletion or moving guest votes. Returns "
+            + "a new account (404 when the number has none), cancelling a scheduled deletion or moving guest answers. Returns "
             + "a 15-minute access token for DELETE /api/v1/users/me, or deletionScheduledFor and no token when the account "
             + "is already scheduled for deletion.")]
         [ProducesResponseType(typeof(ApiResponse<WebDeletionVerifyResponse>), StatusCodes.Status200OK)]

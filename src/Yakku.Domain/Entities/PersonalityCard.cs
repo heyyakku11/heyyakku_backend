@@ -80,7 +80,7 @@ namespace Yakku.Domain.Entities
         {
             if (Status != PersonalityCardStatus.Collecting)
             {
-                throw new InvalidOperationException("The card is not collecting votes.");
+                throw new InvalidOperationException("The card is not collecting answers.");
             }
 
             TotalVotes++;

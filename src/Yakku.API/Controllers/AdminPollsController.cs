@@ -22,7 +22,7 @@ namespace Yakku.API.Controllers
 
         [HttpGet]
         [EndpointSummary("List Polls (Admin)")]
-        [EndpointDescription("Lists polls newest first: question, type, created, expiry, status, creator anonymous name, vote count and reason count. Paginated with page and pageSize (default 10 per page, max 50); meta has the total count and pages. Every status unless status (draft, active, closed or expired) is given. Admin only.")]
+        [EndpointDescription("Lists polls newest first: question, type, created, expiry, status, creator anonymous name, answer count and reason count. Paginated with page and pageSize (default 10 per page, max 50); meta has the total count and pages. Every status unless status (draft, active, closed or expired) is given. Admin only.")]
         [ProducesResponseType(typeof(ApiResponse<List<AdminPollResponse>>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
         public async Task<IActionResult> List(

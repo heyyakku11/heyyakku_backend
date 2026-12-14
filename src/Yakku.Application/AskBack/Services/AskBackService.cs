@@ -80,7 +80,7 @@ namespace Yakku.Application.AskBack.Services
             // Not the owner is a 404, like the reasons list: a vote id says nothing to anyone but the owner.
             if (vote is null || vote.OwnerId != userId)
             {
-                throw NotFound("Vote not found.");
+                throw NotFound("Answer not found.");
             }
 
             if (vote.VoterId == userId)
@@ -95,7 +95,7 @@ namespace Yakku.Application.AskBack.Services
             // Reasons are revealed only once enough other people answered; so is Ask Back.
             if (vote.OtherVotes < OperationalSettings.Results.MinVotesToReveal)
             {
-                throw NotFound("Vote not found.");
+                throw NotFound("Answer not found.");
             }
 
             // The caller owns the vote, so is the asker of its conversation: return it as it is.
@@ -107,7 +107,7 @@ namespace Yakku.Application.AskBack.Services
 
             if (vote.VoterRole != VoterRole.User)
             {
-                throw NotAllowed("This voter cannot be asked back.");
+                throw NotAllowed("This answerer cannot be asked back.");
             }
 
             if (!vote.HasReason)
@@ -115,26 +115,26 @@ namespace Yakku.Application.AskBack.Services
                 throw new AppException(
                     400,
                     ApiErrorCodes.ValidationError,
-                    "This vote has no reason to ask about.",
+                    "This answer has no reason to ask about.",
                     "voteId");
             }
 
             var usable = await _repository.GetUsableUserIdsAsync([userId, vote.VoterId], cancellationToken);
             if (!usable.Contains(userId) || !usable.Contains(vote.VoterId))
             {
-                throw NotAllowed("This voter cannot be asked back.");
+                throw NotAllowed("This answerer cannot be asked back.");
             }
 
             // The voter decides whether the people they answered may start a conversation.
             if (!await _repository.AcceptsAskBacksAsync(vote.VoterId, cancellationToken))
             {
-                throw NotAllowed("This voter cannot be asked back.");
+                throw NotAllowed("This answerer cannot be asked back.");
             }
 
             // Someone who blocked the other (either way) cannot start a new conversation with them, and is not told why.
             if (await _repository.IsBlockedEitherWayAsync(userId, vote.VoterId, cancellationToken))
             {
-                throw NotAllowed("This voter cannot be asked back.");
+                throw NotAllowed("This answerer cannot be asked back.");
             }
 
             // Who may ask back: a card unlocked by a plan ticket (or automatically by an unlimited plan) or on its

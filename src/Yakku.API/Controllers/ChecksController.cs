@@ -72,7 +72,7 @@ namespace Yakku.API.Controllers
         /// <summary>One made check the caller owns, with options and tallies when results are unlocked.</summary>
         [HttpGet("mine/{id:guid}")]
         [EndpointSummary("Get My Check")]
-        [EndpointDescription("Returns one made check the signed-in user owns, including options and vote tallies when results are unlocked. The mine list is summary-only (empty options); use this for the results screen. Returns 404 when it does not exist or is not yours.")]
+        [EndpointDescription("Returns one made check the signed-in user owns, including options and answer tallies when results are unlocked. The mine list is summary-only (empty options); use this for the results screen. Returns 404 when it does not exist or is not yours.")]
         [ProducesResponseType(typeof(ApiResponse<UserCheckResponse>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
@@ -140,7 +140,7 @@ namespace Yakku.API.Controllers
         /// <summary>The reasons voters gave for one option of the caller's made check.</summary>
         [HttpGet("mine/{id:guid}/options/{optionId:guid}/reasons")]
         [EndpointSummary("List Reasons For A Check Option")]
-        [EndpointDescription("Lists the reasons voters gave for one option of a made check the signed-in user owns: registered users' reasons first, then guests', each group newest first. Anonymous: no author is returned. Empty until the results are unlocked. On the free plan only the option's top reason is readable: the others come back with isHidden true and empty text (hiddenCount says how many) until the card is bought or a paid plan is active. Data is { items, hiddenCount, blockedCount }: blockedCount is how many reasons an admin blocked after a report (their text is never sent), and a reason reported but not yet decided stays in items with reportStatus pending (or rejected once an admin dismissed it). Returns 404 when the check is not yours or the option is not on it.")]
+        [EndpointDescription("Lists the reasons answerers gave for one option of a made check the signed-in user owns: registered users' reasons first, then guests', each group newest first. Anonymous: no author is returned. Empty until the results are unlocked. On the free plan only the option's top reason is readable: the others come back with isHidden true and empty text (hiddenCount says how many) until the card is bought or a paid plan is active. Data is { items, hiddenCount, blockedCount }: blockedCount is how many reasons an admin blocked after a report (their text is never sent), and a reason reported but not yet decided stays in items with reportStatus pending (or rejected once an admin dismissed it). Returns 404 when the check is not yours or the option is not on it.")]
         [ProducesResponseType(typeof(ApiResponse<ReasonListResponse>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
         public async Task<IActionResult> GetOptionReasons(Guid id, Guid optionId, CancellationToken cancellationToken)
@@ -157,7 +157,7 @@ namespace Yakku.API.Controllers
         /// <summary>The custom answers voters wrote in on the caller's made check, with their reasons.</summary>
         [HttpGet("mine/{id:guid}/custom-answers")]
         [EndpointSummary("List Check Custom Answers")]
-        [EndpointDescription("Lists the custom answers (\"their own options\") voters wrote in on a made check the signed-in user owns: registered users' answers first, then guests', each group newest first, each with the reason the voter gave, if any. Anonymous: no author is returned. The asker's own answer is never included. Empty until the results are unlocked. Data is { items, blockedCount }: blockedCount is how many reasons an admin blocked after a report (their text is never sent), and a reason reported but not yet decided stays in items with reportStatus pending (or rejected once an admin dismissed it). Returns 404 when the check is not yours.")]
+        [EndpointDescription("Lists the custom answers (\"their own options\") answerers wrote in on a made check the signed-in user owns: registered users' answers first, then guests', each group newest first, each with the reason the answerer gave, if any. Anonymous: no author is returned. The asker's own answer is never included. Empty until the results are unlocked. Data is { items, blockedCount }: blockedCount is how many reasons an admin blocked after a report (their text is never sent), and a reason reported but not yet decided stays in items with reportStatus pending (or rejected once an admin dismissed it). Returns 404 when the check is not yours.")]
         [ProducesResponseType(typeof(ApiResponse<CustomAnswerListResponse>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
         public async Task<IActionResult> GetCustomAnswers(Guid id, CancellationToken cancellationToken)

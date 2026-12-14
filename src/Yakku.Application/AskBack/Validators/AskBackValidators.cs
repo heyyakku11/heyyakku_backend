@@ -9,7 +9,7 @@ namespace Yakku.Application.AskBack.Validators
         {
             RuleFor(x => x.VoteId)
                 .NotEqual(Guid.Empty)
-                .WithMessage("Vote id is required.");
+                .WithMessage("Answer id is required.");
         }
     }
 
