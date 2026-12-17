@@ -56,7 +56,7 @@ namespace Yakku.Infrastructure.Email
             return SendAsync(
                 email,
                 _templateId,
-                "Your Yakku verification code",
+                "Yakku: your verification code",
                 new Dictionary<string, string>
                 {
                     ["otp"] = otp,

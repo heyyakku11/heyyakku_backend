@@ -112,7 +112,7 @@ The OTP validity is not configurable by environment: it is the constant `OtpOpti
 
 The approved flow template must define exactly one variable, `##otp##`; the validity is fixed text:
 
-> Your YAKKU verification code is ##otp##. Use this OTP to verify your mobile number. It is valid for 5 minutes. Do not share it with anyone.
+>Yakku: your code is ##var1##. Don't share it with anyone.
 
 ### Review account (fixed OTP)
 
