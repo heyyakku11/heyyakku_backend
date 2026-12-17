@@ -10,7 +10,7 @@ namespace Yakku.Application.PushNotifications
         public const string ClosedTitle = "Closed";
         public const string AskBackStartedTitle = "Someone asked you back";
         public const string AskBackReplyTitle = "They replied";
-        public const string NoVotesYetTitle = "No votes yet";
+        public const string NoVotesYetTitle = "No answers yet";
 
         private const int AskBackPreviewMaxLength = 120;
 
@@ -36,13 +36,13 @@ namespace Yakku.Application.PushNotifications
                 remaining = 1;
             }
 
-            var need = remaining == 1 ? "One more vote" : $"{remaining} more votes";
+            var need = remaining == 1 ? "One more answer" : $"{remaining} more answers";
             var quoted = Quote(question);
             var left = TimeLeft(expiresAt, utcNow);
             var body = left is null
                 ? $"{need} on {quoted}."
                 : $"{need} on {quoted} Closes in {left}.";
-            return ($"{friendVotes} of {threshold} votes", Fit(body));
+            return ($"{friendVotes} of {threshold} answers", Fit(body));
         }
 
         /// <summary>
@@ -57,7 +57,7 @@ namespace Yakku.Application.PushNotifications
                 return (ClosedTitle, Fit($"{quoted} view final result."));
             }
 
-            var votesWord = friendVotes == 1 ? "vote" : "votes";
+            var votesWord = friendVotes == 1 ? "answer" : "answers";
             return (ClosedTitle, Fit($"{quoted} closed with {friendVotes} {votesWord}. Not enough to show a result."));
         }
 

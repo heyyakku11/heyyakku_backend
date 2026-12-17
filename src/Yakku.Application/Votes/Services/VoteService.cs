@@ -116,7 +116,7 @@ namespace Yakku.Application.Votes.Services
                 throw new AppException(
                     400,
                     ApiErrorCodes.ValidationError,
-                    "This poll is not accepting votes.");
+                    "This poll is not accepting answers.");
             }
 
             if (poll.ExpiresAt is not null && poll.ExpiresAt <= DateTime.UtcNow)

@@ -89,7 +89,7 @@ namespace Yakku.API.Controllers
 
         [HttpGet("answered")]
         [EndpointSummary("List Polls I Answered")]
-        [EndpointDescription("Lists the polls the signed-in user has voted on, most recently voted first. Uses cursor pagination: pass the cursor from the previous response's meta to get the next page.")]
+        [EndpointDescription("Lists the polls the signed-in user has answered, most recently answered first. Uses cursor pagination: pass the cursor from the previous response's meta to get the next page.")]
         [ProducesResponseType(typeof(ApiResponse<List<UserPollResponse>>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
         public async Task<IActionResult> GetAnswered(
@@ -171,7 +171,7 @@ namespace Yakku.API.Controllers
 
         [HttpPost("{id:guid}/close")]
         [EndpointSummary("Close Poll")]
-        [EndpointDescription("Closes a poll the signed-in user owns so it stops accepting votes. Existing votes are kept and results stay available. Returns 404 when the poll does not exist or is not yours, and 409 when it cannot be closed (for example it is not active).")]
+        [EndpointDescription("Closes a poll the signed-in user owns so it stops accepting answers. Existing answers are kept and results stay available. Returns 404 when the poll does not exist or is not yours, and 409 when it cannot be closed (for example it is not active).")]
         [ProducesResponseType(typeof(ApiResponse<PollResponse>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
@@ -205,7 +205,7 @@ namespace Yakku.API.Controllers
 
         [HttpDelete("{id:guid}")]
         [EndpointSummary("Delete Poll")]
-        [EndpointDescription("Permanently deletes a poll the signed-in user owns, together with its options, votes and uploaded media. The poll can be in any state (draft, active, closed or expired). Returns 404 when the poll does not exist or is not yours.")]
+        [EndpointDescription("Permanently deletes a poll the signed-in user owns, together with its options, answers and uploaded media. The poll can be in any state (draft, active, closed or expired). Returns 404 when the poll does not exist or is not yours.")]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
@@ -222,7 +222,7 @@ namespace Yakku.API.Controllers
 
         [HttpGet("{id:guid}/options/{optionId:guid}/reasons")]
         [EndpointSummary("List Reasons For An Option")]
-        [EndpointDescription("Lists the reasons voters gave for one option of a poll the signed-in user owns: registered users' reasons first, then guests', each group newest first. Anonymous: no author is returned. Empty until the results are unlocked. On the free plan only the option's top reason is readable: the others come back with isHidden true and empty text (hiddenCount says how many) until the card is bought or a paid plan is active. Data is { items, hiddenCount, blockedCount }: blockedCount is how many reasons an admin blocked after a report (their text is never sent), and a reason reported but not yet decided stays in items with reportStatus pending (or rejected once an admin dismissed it). Returns 404 when the poll is not yours or the option is not on it.")]
+        [EndpointDescription("Lists the reasons answerers gave for one option of a poll the signed-in user owns: registered users' reasons first, then guests', each group newest first. Anonymous: no author is returned. Empty until the results are unlocked. On the free plan only the option's top reason is readable: the others come back with isHidden true and empty text (hiddenCount says how many) until the card is bought or a paid plan is active. Data is { items, hiddenCount, blockedCount }: blockedCount is how many reasons an admin blocked after a report (their text is never sent), and a reason reported but not yet decided stays in items with reportStatus pending (or rejected once an admin dismissed it). Returns 404 when the poll is not yours or the option is not on it.")]
         [ProducesResponseType(typeof(ApiResponse<ReasonListResponse>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
         public async Task<IActionResult> GetOptionReasons(Guid id, Guid optionId, CancellationToken cancellationToken)
@@ -238,7 +238,7 @@ namespace Yakku.API.Controllers
 
         [HttpGet("{id:guid}/custom-answers")]
         [EndpointSummary("List Custom Answers")]
-        [EndpointDescription("Lists the custom answers (\"their own options\") voters wrote in on a poll the signed-in user owns: registered users' answers first, then guests', each group newest first, each with the reason the voter gave, if any. Anonymous: no author is returned. The asker's own answer is never included. Empty until the results are unlocked. Data is { items, blockedCount }: blockedCount is how many reasons an admin blocked after a report (their text is never sent), and a reason reported but not yet decided stays in items with reportStatus pending (or rejected once an admin dismissed it). Returns 404 when the poll is not yours.")]
+        [EndpointDescription("Lists the custom answers (\"their own options\") answerers wrote in on a poll the signed-in user owns: registered users' answers first, then guests', each group newest first, each with the reason the answerer gave, if any. Anonymous: no author is returned. The asker's own answer is never included. Empty until the results are unlocked. Data is { items, blockedCount }: blockedCount is how many reasons an admin blocked after a report (their text is never sent), and a reason reported but not yet decided stays in items with reportStatus pending (or rejected once an admin dismissed it). Returns 404 when the poll is not yours.")]
         [ProducesResponseType(typeof(ApiResponse<CustomAnswerListResponse>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
         public async Task<IActionResult> GetCustomAnswers(Guid id, CancellationToken cancellationToken)

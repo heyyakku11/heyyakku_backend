@@ -27,12 +27,12 @@ namespace Yakku.API.Controllers
 
         [HttpPost]
         [EnableRateLimiting("poll-votes")]
-        [EndpointSummary("Vote on a Poll or a Check (guest)")]
+        [EndpointSummary("Answer a Poll or a Check (guest)")]
         [EndpointDescription(
-            "Web-only voting. Requires an X-Guest-Token (cookie or header). A signed-in JWT is ignored so share "
-            + "votes stay anonymous. Send the content's shareCode (required) and pick exactly one of optionId or "
+            "Web-only answering. Requires an X-Guest-Token (cookie or header). A signed-in JWT is ignored so share "
+            + "answers stay anonymous. Send the content's shareCode (required) and pick exactly one of optionId or "
             + "customAnswer, with an optional reason. The backend works out whether the share code is a poll or a "
-            + "check. One vote per guest per content item (409 otherwise). Returns the content as the voter now "
+            + "check. One answer per guest per content item (409 otherwise). Returns the content as the answerer now "
             + "sees it. The mobile app uses POST /api/v1/votes with a Bearer JWT instead.")]
         [ProducesResponseType(typeof(ApiResponse<SharedContentResponse>), StatusCodes.Status201Created)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
@@ -49,7 +49,7 @@ namespace Yakku.API.Controllers
                 var result = await _voting.VoteAsync(request, voter, cancellationToken);
                 return StatusCode(
                     StatusCodes.Status201Created,
-                    ApiResponse.Ok(result, "Vote submitted successfully"));
+                    ApiResponse.Ok(result, "Answer submitted successfully"));
             }
             catch (AppException ex)
             {

@@ -15,22 +15,22 @@ namespace Yakku.Application.Personality
             new(409, ApiErrorCodes.Conflict, "You have already submitted your self-assessment.");
 
         public static AppException CannotVoteOnOwnCard() =>
-            new(403, ApiErrorCodes.Forbidden, "You cannot vote on your own personality card.");
+            new(403, ApiErrorCodes.Forbidden, "You cannot answer your own personality card.");
 
         public static AppException AlreadyVoted() =>
-            new(409, ApiErrorCodes.AlreadyVoted, "You have already voted on this personality card.");
+            new(409, ApiErrorCodes.AlreadyVoted, "You have already answered this personality card.");
 
         public static AppException NotCollectingVotes() =>
-            new(409, ApiErrorCodes.Conflict, "This personality card is not accepting votes.");
+            new(409, ApiErrorCodes.Conflict, "This personality card is not accepting answers.");
 
         public static AppException ResultsNotAvailable() =>
-            new(409, ApiErrorCodes.Conflict, "Results are available once the card has received all its votes.");
+            new(409, ApiErrorCodes.Conflict, "Results are available once the card has received all its answers.");
 
         public static AppException CommunitySharingChoiceRequired() =>
             new(400, ApiErrorCodes.ValidationError, "Say whether to share your card in the community.", "shareToCommunity");
 
         public static AppException CommunitySharingNotAvailable() =>
-            new(409, ApiErrorCodes.Conflict, "You can choose to share your card in the community once it has received all its votes.");
+            new(409, ApiErrorCodes.Conflict, "You can choose to share your card in the community once it has received all its answers.");
 
         public static AppException OnlyOwnerCanSeeResults() =>
             new(403, ApiErrorCodes.Forbidden, "Only the card owner can see the results.");

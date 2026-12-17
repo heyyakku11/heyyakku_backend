@@ -37,7 +37,7 @@ namespace Yakku.API.Controllers
 
         [HttpGet("guests")]
         [EndpointSummary("List Guests (Admin)")]
-        [EndpointDescription("Lists guests newest first: created, status, device, expiry, last seen and card votes. Paginated with page and pageSize (default 10 per page, max 50); meta has the total count and pages. Every status unless status (active or expired) is given. Admin only.")]
+        [EndpointDescription("Lists guests newest first: created, status, device, expiry, last seen and card answers. Paginated with page and pageSize (default 10 per page, max 50); meta has the total count and pages. Every status unless status (active or expired) is given. Admin only.")]
         [ProducesResponseType(typeof(ApiResponse<List<AdminGuestResponse>>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status400BadRequest)]
         public async Task<IActionResult> ListGuests(

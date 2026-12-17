@@ -10,9 +10,9 @@ namespace Yakku.Application.Votes
             return new AppException(
                 409,
                 ApiErrorCodes.AlreadyVoted,
-                "You have already voted in this poll.",
+                "You have already answered this poll.",
                 field: null,
-                errorMessage: "This voter has already voted in this poll.");
+                errorMessage: "This answerer has already answered this poll.");
         }
     }
 }

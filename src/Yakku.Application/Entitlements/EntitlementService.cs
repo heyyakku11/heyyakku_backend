@@ -340,7 +340,7 @@ namespace Yakku.Application.Entitlements
                 || vote.OwnerId != userId
                 || vote.OtherVotes < OperationalSettings.Results.MinVotesToReveal)
             {
-                throw new AppException(404, ApiErrorCodes.NotFound, "Vote not found.");
+                throw new AppException(404, ApiErrorCodes.NotFound, "Answer not found.");
             }
 
             return vote;

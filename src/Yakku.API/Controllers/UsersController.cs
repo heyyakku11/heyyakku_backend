@@ -107,7 +107,7 @@ namespace Yakku.API.Controllers
 
         [HttpGet("streak")]
         [EndpointSummary("Get My Streak")]
-        [EndpointDescription("Returns the signed-in user's daily-activity streak. Streak days are UTC calendar days earned by creating a poll or voting. currentStreak is zero once a whole day has been missed; longestStreak is never reduced.")]
+        [EndpointDescription("Returns the signed-in user's daily-activity streak. Streak days are UTC calendar days earned by creating a poll or answering. currentStreak is zero once a whole day has been missed; longestStreak is never reduced.")]
         [ProducesResponseType(typeof(ApiResponse<StreakResponse>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status401Unauthorized)]
         public async Task<IActionResult> GetStreak(CancellationToken cancellationToken)

@@ -37,7 +37,7 @@ namespace Yakku.API.Controllers
 
         [HttpPost("{id:guid}/approve")]
         [EndpointSummary("Approve A Reason Report (Admin)")]
-        [EndpointDescription("Upholds a pending report. The reason text is removed from its vote, so the owner no longer sees it or counts it and only sees it in the blocked count; any Ask Back conversation about it is closed. 404 when the report does not exist, 409 when it was already approved or rejected. Admin only.")]
+        [EndpointDescription("Upholds a pending report. The reason text is removed from its answer, so the owner no longer sees it or counts it and only sees it in the blocked count; any Ask Back conversation about it is closed. 404 when the report does not exist, 409 when it was already approved or rejected. Admin only.")]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status200OK)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status404NotFound)]
         [ProducesResponseType(typeof(ApiResponse<object>), StatusCodes.Status409Conflict)]

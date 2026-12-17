@@ -71,7 +71,7 @@ namespace Yakku.Application.PushNotifications
             return new NotificationPayload
             {
                 Title = BatchTitle,
-                Body = $"{people} voted on your card. Tap to see the results.",
+                Body = $"{people} answered your card. Tap to see the results.",
                 Data = new Dictionary<string, string>
                 {
                     ["type"] = "normal",

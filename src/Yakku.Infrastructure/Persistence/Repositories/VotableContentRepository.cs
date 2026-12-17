@@ -196,7 +196,7 @@ namespace Yakku.Infrastructure.Persistence.Repositories
 
             if (state.Status != CardStatus.Active)
             {
-                throw new AppException(400, ApiErrorCodes.ValidationError, "This poll is not accepting votes.");
+                throw new AppException(400, ApiErrorCodes.ValidationError, "This poll is not accepting answers.");
             }
 
             if (state.ExpiresAt is not null && state.ExpiresAt <= DateTime.UtcNow)
@@ -232,7 +232,7 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             // Closed by the owner, or its time (24 hours for a made card) has run out.
             if (state is not null && (state.Status != CardStatus.Active || state.ClosedAt is not null || (state.ExpiresAt is not null && state.ExpiresAt <= DateTime.UtcNow)))
             {
-                throw new AppException(400, ApiErrorCodes.ValidationError, "This check is not accepting votes.");
+                throw new AppException(400, ApiErrorCodes.ValidationError, "This check is not accepting answers.");
             }
 
             // Admins deactivate a check by updating its row; lock it so a vote cannot slip in after.
@@ -253,7 +253,7 @@ namespace Yakku.Infrastructure.Persistence.Repositories
 
             if (active == false)
             {
-                throw new AppException(400, ApiErrorCodes.ValidationError, "This check is not accepting votes.");
+                throw new AppException(400, ApiErrorCodes.ValidationError, "This check is not accepting answers.");
             }
 
             var entity = vote.OptionId is Guid optionId
@@ -352,7 +352,7 @@ namespace Yakku.Infrastructure.Persistence.Repositories
             // Closed by the owner, or its time (24 hours for a made card) has run out.
             if (state is not null && (state.Status != CardStatus.Active || state.ClosedAt is not null || (state.ExpiresAt is not null && state.ExpiresAt <= DateTime.UtcNow)))
             {
-                throw new AppException(400, ApiErrorCodes.ValidationError, "This card is not accepting votes.");
+                throw new AppException(400, ApiErrorCodes.ValidationError, "This card is not accepting answers.");
             }
 
             // Admins deactivate a fun card by updating its row; lock it so a vote cannot slip in after.
@@ -373,7 +373,7 @@ namespace Yakku.Infrastructure.Persistence.Repositories
 
             if (active == false)
             {
-                throw new AppException(400, ApiErrorCodes.ValidationError, "This card is not accepting votes.");
+                throw new AppException(400, ApiErrorCodes.ValidationError, "This card is not accepting answers.");
             }
 
             var entity = vote.OptionId is Guid optionId
